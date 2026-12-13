@@ -144,7 +144,7 @@ export function Scorecard({ period, offset, onRange }: { period: PeriodType; off
       ) : null}
 
       {!current ? (
-        <Loading text="Loading scorecard…" />
+        <Loading text="Loading scorecard" variant="list" />
       ) : current.error ? (
         <Notice icon="alert-circle-outline" tone="danger" text={current.error} onRetry={() => setRetry((n) => n + 1)} />
       ) : !shown.length ? (

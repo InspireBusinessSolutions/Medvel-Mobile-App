@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
@@ -9,6 +9,7 @@ import type { DirectoryUser } from '@/backend/types';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { useSession } from '@/session/SessionProvider';
 import { colors } from '@/theme';
+import { Skeleton } from '@/components/insights/Skeleton';
 
 /**
  * MA-AUTH-05 (super admin): pick a user to see and sign out their devices.
@@ -58,7 +59,7 @@ export default function ManageUsersScreen() {
           accessibilityLabel="Search users"
         />
         {load.state === 'loading' ? (
-          <ActivityIndicator color={colors.brand} style={{ marginTop: 24 }} />
+          <Skeleton variant="people" label="Loading users" />
         ) : load.state === 'error' ? (
           <View style={[styles.card, styles.inline]}>
             <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />

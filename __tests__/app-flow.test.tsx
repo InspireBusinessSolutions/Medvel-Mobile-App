@@ -251,6 +251,8 @@ interface FakeUser { id: string; login: string; password: string; name: string; 
 interface FakeSession { id: string; userId: string; deviceId: string; deviceName: string; refresh: string; revoked: boolean; createdAt: string; previous?: string; rotatedAt?: number }
 
 const srv = {
+  /** While set, figure requests wait for it (to look at the screen mid-refresh). */
+  hold: null as Promise<void> | null,
   users: [] as FakeUser[],
   trusted: new Set<string>(), // `${userId}|${deviceId}`
   sessions: [] as FakeSession[],
@@ -298,6 +300,7 @@ function resetServer() {
   srv.access = new Map();
   srv.pendingSetup = new Map();
   srv.down = false;
+  srv.hold = null;
   srv.minVersion = '1.0.0';
   srv.insightsStatus = 200;
   srv.doctorFinance = true;
@@ -511,6 +514,35 @@ function handle(method: string, path: string, headers: Record<string, string>, b
     if (!['MANAGEMENT_LEVEL_1', 'MANAGEMENT_LEVEL_2', 'SUPER_ADMIN'].includes(me.role)) return reply(403, { error: 'Insufficient permissions' });
     if (path === '/management/branches') return reply(200, { branches: [{ id: 'b1', name: 'Main branch', code: 'MAIN', isHeadOffice: true }, { id: 'b2', name: 'City branch', code: 'CITY', isHeadOffice: false }], canViewAll: true });
     if (path === '/management/alerts' && method === 'GET') return reply(200, srv.alerts);
+    if (path === '/management/alerts/al4/details' && method === 'GET') {
+      return reply(200, {
+        alertId: 'al4', type: 'LARGE_DISCOUNT', amountPaise: 3_000_000,
+        bill: {
+          invoiceNumber: 'OBT00050', status: 'ISSUED', billDate: '2026-12-10T06:00:00.000Z', uhid: 'UHID0011', visitType: 'IPD',
+          department: 'Orthopaedics', branch: 'Main branch', doctor: 'Dr. Ravi Shankar',
+          grossPaise: 20_000_000, discountPaise: 3_000_000, netPaise: 17_000_000, paidPaise: 0, refundedPaise: 0, duePaise: 17_000_000,
+          createdBy: 'OT desk', discountAuthorizedBy: null,
+          discountSchemes: [{ name: 'Staff family', discountPercent: 15, approvedBy: 'Dr. Anil Kumar', approvedAt: '2026-11-02T04:30:00.000Z' }],
+          discountLines: [{ description: 'Hip replacement', discountPaise: 3_000_000 }],
+          cancelledAt: null, cancelledBy: null, cancelReason: null,
+        },
+        refund: null,
+      });
+    }
+    if (path === '/management/alerts/al3/details' && method === 'GET') {
+      return reply(200, {
+        alertId: 'al3', type: 'LARGE_DISCOUNT', amountPaise: 4_000_000,
+        bill: {
+          invoiceNumber: 'OBT00042', status: 'ISSUED', billDate: '2026-12-10T05:00:00.000Z', uhid: 'UHID0007', visitType: 'IPD',
+          department: 'Orthopaedics', branch: 'Main branch', doctor: 'Dr. Ravi Shankar',
+          grossPaise: 15_000_000, discountPaise: 4_000_000, netPaise: 11_000_000, paidPaise: 5_000_000, refundedPaise: 0, duePaise: 6_000_000,
+          createdBy: 'Front desk', discountAuthorizedBy: 'Dr. Anil Kumar', discountSchemes: [],
+          discountLines: [{ description: 'Knee replacement', discountPaise: 4_000_000 }],
+          cancelledAt: null, cancelledBy: null, cancelReason: null,
+        },
+        refund: null,
+      });
+    }
     if (path === '/management/alerts/preferences') {
       if (method === 'PUT') srv.prefs = { ...srv.prefs, ...body };
       return reply(200, srv.prefs);
@@ -716,6 +748,7 @@ global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? 'GET';
   srv.calls.push({ method, path, auth: headers.Authorization, version: headers['X-App-Version'], body, query: Object.fromEntries(new URLSearchParams(qs)) });
   if (srv.down) throw new TypeError('Network request failed');
+  if (srv.hold && path.startsWith('/management/insights/metrics/')) await srv.hold;
   const res = handle(method, path, headers, body, new URLSearchParams(qs));
   if (path === '/auth/refresh' && res.status === 200 && srv.dropRefreshReplies > 0) {
     srv.dropRefreshReplies--;
@@ -1639,6 +1672,50 @@ test('notifications: alerts and summaries listed, opened on their figure and day
   expect(await screen.findByText('Bed occupancy')).toBeTruthy();
 });
 
+test('home: a discount alert opens the bill behind it (authorised by, bill number, UHID); "New" has no count', async () => {
+  srv.alerts.unshift({ id: 'al3', type: 'LARGE_DISCOUNT', title: 'Large discount approved', lockScreenText: 'Large discount approved', amountPaise: 4_000_000, details: { invoiceId: 'inv-42', invoiceNumber: 'OBT00042' }, businessDate: '2026-12-10', readAt: null, createdAt: '2026-12-10T05:10:00.000Z' });
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  expect(await screen.findByText('NEEDS ATTENTION')).toBeTruthy();
+  expect(screen.getByText('NEW')).toBeTruthy();
+  expect(screen.queryByText(/^\s*\d+ new\s*$/)).toBeNull();
+
+  await fireEvent.press(screen.getByLabelText('New. Discount of ₹40,000 on OBT00042. Above your alert limit'));
+  await waitFor(() => expect(calls('/management/alerts/al3/read')).toHaveLength(1));
+  expect(await screen.findByText('Alert details')).toBeTruthy();
+  expect(calls('/management/alerts/al3/details')).toHaveLength(1);
+  expect(await screen.findByLabelText('Authorised by: Dr. Anil Kumar')).toBeTruthy();
+  expect(screen.getByLabelText('Bill number: OBT00042')).toBeTruthy();
+  expect(screen.getByLabelText('Patient UHID: UHID0007')).toBeTruthy();
+  expect(screen.getByLabelText('Knee replacement: ₹40,000')).toBeTruthy();
+  expect(screen.getByLabelText('Still due: ₹60,000')).toBeTruthy();
+  // It does not jump to the revenue screen.
+  expect(screen.queryByText('Billed revenue')).toBeNull();
+});
+
+test('alert details: an OT discount shows the approved scheme and who approved it', async () => {
+  srv.alerts.unshift({ id: 'al4', type: 'LARGE_DISCOUNT', title: 'Large discount approved', lockScreenText: 'Large discount approved', amountPaise: 3_000_000, details: { invoiceId: 'inv-50', invoiceNumber: 'OBT00050' }, businessDate: '2026-12-10', readAt: null, createdAt: '2026-12-10T06:10:00.000Z' });
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText('New. Discount of ₹30,000 on OBT00050. Above your alert limit'));
+  expect(await screen.findByLabelText('Authorised by: Dr. Anil Kumar')).toBeTruthy();
+  expect(screen.getByLabelText('Approved scheme: Staff family (15%)')).toBeTruthy();
+  expect(screen.getByLabelText(/^Scheme approved by: Dr\. Anil Kumar, 2 Nov 2026, /)).toBeTruthy();
+  expect(screen.getByLabelText('Patient UHID: UHID0011')).toBeTruthy();
+});
+
+test('home: no "Needs attention" section when there are no alerts today', async () => {
+  srv.alerts = srv.alerts.filter((a) => a.businessDate !== '2026-12-10');
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await screen.findByLabelText(/^Billed today /);
+  expect(screen.queryByText('NEEDS ATTENTION')).toBeNull();
+  expect(screen.queryByText('All clear')).toBeNull();
+});
+
 test('settings: saved on the server at once, in its units', async () => {
   await launch();
   await createPinAndReachLogin();
@@ -1737,7 +1814,8 @@ test('home: revenue, collected and dues come first; no targets; the time of the 
   expect(screen.queryByText('Targets')).toBeNull();
   expect(calls('/management/insights/targets')).toHaveLength(0);
   // The real time of the last update, not the 15-minute slot.
-  expect(screen.getByText(/^Updated \d{1,2}:\d{2}( [ap]m)? · pull down to update$/i)).toBeTruthy();
+  expect(screen.getByText(/^Updated \d{1,2}:\d{2}( [ap]m)?$/i)).toBeTruthy();
+  expect(screen.queryByText(/pull down/i)).toBeNull();
 });
 
 test('home: pulling down asks the server to update the figures first, then reloads them', async () => {
@@ -1758,6 +1836,37 @@ test('home: pulling down asks the server to update the figures first, then reloa
   srv.refreshRoute = false;
   await pullToRefresh();
   await waitFor(() => expect(calls('/management/insights/home').length).toBe(homes + 2));
+});
+
+test('figure detail: the 15-minute refresh is silent (no spinner, figures stay as they are), a pull-down shows it', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Billed today /));
+  expect(await screen.findByLabelText('Billed revenue: ₹18.4 L')).toBeTruthy();
+  const before = metricCalls('billed').length;
+
+  let release = () => {};
+  srv.hold = new Promise<void>((r) => (release = r));
+  advanceClock(16 * 60_000);
+  await setAppState('background');
+  await setAppState('active');
+  await waitFor(() => expect(metricCalls('billed').length).toBe(before + 1));
+  // Mid-refresh: no spinner, the figures still on screen, not dimmed.
+  expect(screen.getByTestId('figure-scroll').props.refreshControl.props.refreshing).toBe(false);
+  expect(screen.getByLabelText('Billed revenue: ₹18.4 L')).toBeTruthy();
+  expect(screen.queryByText(/refresh|updating|loading/i)).toBeNull();
+  srv.hold = null;
+  await act(async () => release());
+
+  // A pull-down is the user's own action, so it shows the spinner.
+  let release2 = () => {};
+  srv.hold = new Promise<void>((r) => (release2 = r));
+  await act(async () => void screen.getByTestId('figure-scroll').props.refreshControl.props.onRefresh());
+  await waitFor(() => expect(screen.getByTestId('figure-scroll').props.refreshControl.props.refreshing).toBe(true));
+  srv.hold = null;
+  await act(async () => release2());
+  await waitFor(() => expect(screen.getByTestId('figure-scroll').props.refreshControl.props.refreshing).toBe(false));
 });
 
 test('figure detail: walk-ins with appointments, and the bills behind billed', async () => {

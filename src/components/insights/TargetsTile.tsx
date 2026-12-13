@@ -8,6 +8,7 @@ import { Progress, pct, targetSections } from '@/components/insights/targetsUi';
 import { formatTarget, onPace, paceWords } from '@/insights/targetPace';
 import { useSession } from '@/session/SessionProvider';
 import { colors } from '@/theme';
+import { Skeleton } from './Skeleton';
 
 /** How many figures the tile lists; the Targets screen has the rest. */
 const SHOWN = 3;
@@ -61,7 +62,11 @@ export function TargetsTile({ branchId, reloadKey }: { branchId: string | null; 
         <Ionicons name="chevron-forward" size={16} color={colors.muted} />
       </View>
       {!d ? (
-        <Text style={st.note}>{state?.failed || !live ? 'Targets appear when the server can be reached.' : 'Loading targets…'}</Text>
+        state?.failed || !live ? (
+          <Text style={st.note}>Targets appear when the server can be reached.</Text>
+        ) : (
+          <Skeleton variant="tile" label="Loading targets" />
+        )
       ) : !shown.length ? (
         <Text style={st.note}>No target is set for this month. The hospital sets them in Medvel (Finance › Targets).</Text>
       ) : (

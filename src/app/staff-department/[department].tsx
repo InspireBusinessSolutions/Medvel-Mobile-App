@@ -73,7 +73,7 @@ export default function DepartmentStaffScreen() {
     </View>
   ) : !data ? (
     <View style={s.pad}>
-      <Loading text="Loading staff…" />
+      <Loading text="Loading staff" variant="people" />
     </View>
   ) : !dept ? (
     <View style={s.pad}>

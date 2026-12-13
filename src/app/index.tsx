@@ -13,6 +13,7 @@ import { TargetsTile } from '@/components/insights/TargetsTile';
 import { BellButton, BranchPill, BranchSheet, ChangeChip, IconBadge, Loading, Notice, SectionHeader, TabBar, type IconName } from '@/components/insights/ui';
 import { Logo } from '@/components/Logo';
 import { alertIcon } from '@/insights/alertIcons';
+import { openAlert } from '@/insights/openAlert';
 import { FIGURES } from '@/insights/catalogue';
 import { isShown, useHomeLayout } from '@/insights/homeLayout';
 import { useWide, wideBody } from '@/insights/useWide';
@@ -141,7 +142,9 @@ export default function HomeScreen() {
   const vsText = `vs last ${lastWeekday}${home?.upTo ? ', same time' : ''}`;
   const alerts = ins.alerts.length || !data ? ins.alerts : data.alerts;
   const attention = today ? alerts.filter((a) => a.businessDate === today && a.kind !== 'summary').sort((a, b) => Number(a.read) - Number(b.read) || b.createdAt.localeCompare(a.createdAt)) : [];
-  const newCount = attention.filter((a) => !a.read).length;
+  const hasNew = attention.some((a) => !a.read);
+  // Only shown when there is something to look at today.
+  const showAttention = backend.capabilities.alerts && !!data && attention.length > 0;
   const anyMoney = canSee('billed') || canSee('collected') || canSee('outstanding');
 
   return (
@@ -169,19 +172,24 @@ export default function HomeScreen() {
               {offline && shown
                 ? `Saved at ${timeOf(new Date(shown.savedAt).toISOString())} · offline`
                 : home?.refreshedAt
-                ? `Updated ${timeOf(home.refreshedAt)} · pull down to update`
+                ? `Updated ${timeOf(home.refreshedAt)}`
                 : loading
-                  ? 'Loading…'
+                  ? ' '
                   : home
                     ? 'Figures are being prepared'
                     : ' '}
             </Text>
           </View>
-          {backend.capabilities.alerts && data ? (
+          {showAttention ? (
             <View style={st.row}>
-              <Text style={st.attnLabel}>
-                NEEDS ATTENTION{newCount ? <Text style={st.newCount}>{`  ${newCount} new  `}</Text> : null}
-              </Text>
+              <View style={[st.row, { gap: 8, justifyContent: 'flex-start' }]}>
+                <Text style={st.attnLabel}>NEEDS ATTENTION</Text>
+                {hasNew ? (
+                  <View style={st.newChip} accessibilityLabel="New alerts">
+                    <Text style={st.newChipText}>NEW</Text>
+                  </View>
+                ) : null}
+              </View>
               <Pressable onPress={() => router.push('/notifications')} accessibilityRole="button" style={st.seeAll}>
                 <Text style={st.seeAllText}>See all</Text>
                 <Ionicons name="chevron-forward" size={14} color={palette.brand300} />
@@ -190,10 +198,10 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
-        <View style={[st.body, wide && wideBody, backend.capabilities.alerts && data ? { marginTop: -46 } : null]}>
-          {backend.capabilities.alerts && data ? (
+        <View style={[st.body, wide && wideBody, showAttention ? { marginTop: -46 } : null]}>
+          {showAttention ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.attnRow} style={{ marginHorizontal: -16 }}>
-              {attention.length ? attention.map((a) => <AttentionCard key={a.id} alert={a} />) : <AllClear />}
+              {attention.map((a) => <AttentionCard key={a.id} alert={a} />)}
             </ScrollView>
           ) : null}
 
@@ -266,10 +274,11 @@ export default function HomeScreen() {
             <Notice icon="lock-closed-outline" text="Your account is not allowed to see the management figures. Ask your hospital administrator if you need them." />
           ) : problem?.kind === 'error' ? (
             <Notice icon="alert-circle-outline" tone="danger" text={problem.message} onRetry={onRefresh} />
-          ) : status === 'offline' ? (
+          ) : status === 'offline' && !loading ? (
+            // Only once the saved figures were looked for: they take a moment to decrypt.
             <Notice icon="cloud-offline-outline" text={`Offline, and no saved figures on this phone. Try again when ${backend.displayName} can be reached.`} onRetry={onRefresh} />
           ) : (
-            <Loading text="Loading figures…" />
+            <Loading text="Loading figures" variant="home" />
           )}
 
           <Text style={st.fine}>
@@ -310,7 +319,7 @@ function AttentionCard({ alert }: { alert: AppAlert }) {
   const k = ATTN[alert.urgent ? 'urgent' : alert.kind === 'target' ? 'target' : 'alert'];
   const go = () => {
     void markRead(alert.id);
-    router.push({ pathname: '/figure/[key]', params: { key: alert.opens.figure, date: alert.opens.date } });
+    openAlert(alert);
   };
   return (
     <Pressable onPress={go} accessibilityRole="button" accessibilityLabel={`${alert.read ? '' : 'New. '}${alert.urgent ? 'Urgent. ' : ''}${alert.title}. ${alert.body}`} style={[st.attnCard, { borderLeftColor: k.color }]}>
@@ -334,14 +343,6 @@ function AttentionCard({ alert }: { alert: AppAlert }) {
   );
 }
 
-function AllClear() {
-  return (
-    <View style={[st.attnCard, { borderLeftColor: colors.brand }]}>
-      <Text style={st.attnTitle}>All clear</Text>
-      <Text style={st.attnBody}>No alerts today.</Text>
-    </View>
-  );
-}
 
 /** The change in words for screen readers, e.g. ", up +6.0%". */
 function said(unit: HomeTile['unit'], cur: number | null, prev: number | null): string {
@@ -479,7 +480,7 @@ function BedsCard({ data }: { data: SavedHome }) {
     return (
       <Notice
         icon="bed-outline"
-        text={beds?.unavailable ?? occ?.unavailable ?? 'Bed figures appear after the next refresh.'}
+        text={beds?.unavailable ?? occ?.unavailable ?? 'Bed figures are not available yet.'}
       />
     );
   }
@@ -520,7 +521,8 @@ const st = StyleSheet.create({
   sub: { color: colors.onDarkMuted, fontSize: 13 },
   h1: { color: '#fff', fontSize: 27, lineHeight: 32, fontWeight: '700', marginVertical: 2 },
   attnLabel: { color: '#fff', fontSize: 11.5, fontWeight: '700', letterSpacing: 0.8 },
-  newCount: { backgroundColor: '#f97316', color: '#fff' },
+  newChip: { backgroundColor: '#f97316', borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
+  newChipText: { color: '#fff', fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 6 },
   seeAllText: { color: palette.brand300, fontWeight: '600', fontSize: 13.5 },
   body: { paddingHorizontal: 16, gap: 12 },

@@ -9,6 +9,7 @@ import { deviceId } from '@/device/identity';
 import { formatWhen } from '@/lib/format';
 import { useSession } from '@/session/SessionProvider';
 import { colors } from '@/theme';
+import { Skeleton } from './Skeleton';
 
 /**
  * SIGNED-IN DEVICES in Settings (MA-AUTH-05): this user's phones, each with
@@ -88,8 +89,7 @@ export function DeviceList() {
   if (!devices)
     return (
       <View style={st.item}>
-        <ActivityIndicator color={colors.brand} />
-        <Text style={st.sub}>Loading devices…</Text>
+        <Skeleton variant="tile" label="Loading devices" />
       </View>
     );
 
