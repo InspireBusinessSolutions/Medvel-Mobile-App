@@ -58,7 +58,8 @@ export default function LeaderboardScreen() {
   const refreshPeriodically = useCallback(() => setReload((value) => value + 1), []);
   usePeriodicRefresh(refreshPeriodically, rankingsOn, backend.refreshNow);
   const effectiveGroupMode = !doctorFinance ? 'departments' : department ? 'doctors' : mode;
-  const requestKey = `${branchId ?? 'all'}:${effectiveGroupMode}:${department?.id ?? ''}:${period}:${offset}:${reload}`;
+  const viewKey = `${branchId ?? 'all'}:${effectiveGroupMode}:${department?.id ?? ''}:${period}:${offset}`;
+  const requestKey = `${viewKey}:${reload}`;
   useEffect(() => {
     if (!rankingsOn) return;
     let active = true;
@@ -88,7 +89,8 @@ export default function LeaderboardScreen() {
   }, [backend, branchId, department?.id, effectiveGroupMode, rankingsOn, offset, period, reload, requestKey]);
 
   const groups = [...(figure?.groups ?? [])].sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
-  const busy = rankingsOn && doneKey !== requestKey;
+  // Reloading the same rankings (the 15-minute refresh) keeps them on screen and updates them in place.
+  const busy = rankingsOn && doneKey !== requestKey && (doneKey == null || doneKey.slice(0, doneKey.lastIndexOf(':')) !== viewKey);
   const words = periodWords(period, offset);
   const range = view === 'rankings' ? (figure && !busy ? { from: figure.from, periodTo: figure.periodTo } : null) : scoreRange?.period === period && scoreRange.offset === offset ? scoreRange : null;
   const periodName = range ? periodLabel(period, offset, range.from, range.periodTo) : words.charAt(0).toUpperCase() + words.slice(1);
@@ -175,7 +177,7 @@ export default function LeaderboardScreen() {
                 <View style={s.countPill}><Text style={s.countText}>{groups.length}</Text></View>
               </View>
 
-              {busy ? <Loading text="Loading rankings…" /> : groups.length ? (
+              {busy ? <Loading text="Loading rankings" variant="list" /> : groups.length ? (
                 <Card style={s.rankCard}>
                   {groups.map((row, index) => <RankingRow key={`${row.key}:${index}`} row={row} rank={index + 1} showDepartment={effectiveGroupMode === 'doctors' && !department} onPress={doctorFinance && effectiveGroupMode === 'departments' && !department && row.key ? () => setDepartment({ id: row.key, name: row.label }) : undefined} />)}
                 </Card>
@@ -199,7 +201,7 @@ function PeriodNav({ periodName, canGoBack, offset, onBack, onNext }: { periodNa
       <Pressable disabled={!canGoBack} onPress={onBack} accessibilityRole="button" accessibilityLabel="Previous period" style={[s.arrow, !canGoBack && s.disabled]}>
         <Ionicons name="chevron-back" size={19} color={colors.label} />
       </Pressable>
-      <Text style={s.periodLabel}>{periodName || 'Loading…'}</Text>
+      <Text style={s.periodLabel}>{periodName || ' '}</Text>
       <Pressable disabled={offset >= 0} onPress={onNext} accessibilityRole="button" accessibilityLabel="Next period" style={[s.arrow, offset >= 0 && s.disabled]}>
         <Ionicons name="chevron-forward" size={19} color={colors.label} />
       </Pressable>

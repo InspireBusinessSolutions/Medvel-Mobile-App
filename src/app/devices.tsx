@@ -11,6 +11,7 @@ import { deviceId } from '@/device/identity';
 import { formatWhen } from '@/lib/format';
 import { THIS_PHONE_SIGNED_OUT, useSession } from '@/session/SessionProvider';
 import { colors } from '@/theme';
+import { Skeleton } from '@/components/insights/Skeleton';
 
 /**
  * MA-AUTH-05: signed-in devices, with remote sign-out.
@@ -163,10 +164,7 @@ export default function DevicesScreen() {
         ) : null}
 
         {load.state === 'loading' ? (
-          <View style={[styles.card, styles.center]}>
-            <ActivityIndicator color={colors.brand} />
-            <Text style={styles.muted}>Loading devices…</Text>
-          </View>
+          <Skeleton variant="list" label="Loading devices" />
         ) : load.state === 'error' ? (
           <View style={[styles.card, styles.inline]}>
             <Ionicons name={load.denied ? 'lock-closed-outline' : 'alert-circle-outline'} size={18} color={load.denied ? colors.muted : colors.danger} />

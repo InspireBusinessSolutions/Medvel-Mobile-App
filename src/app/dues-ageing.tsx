@@ -157,7 +157,7 @@ function BillsSheet({ pick, report, onClose }: { pick: Pick | null; report: Agei
   return (
     <BottomSheet visible={!!pick} title={title} onClose={onClose}>
       <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }}>
-        {rows === null ? <Loading text="Loading bills…" /> : null}
+        {rows === null ? <Loading text="Loading bills…" variant="list" /> : null}
         {rows === 'error' ? <Notice icon="alert-circle-outline" tone="danger" text="The bills could not be loaded." /> : null}
         {Array.isArray(rows) ? (
           rows.length ? (

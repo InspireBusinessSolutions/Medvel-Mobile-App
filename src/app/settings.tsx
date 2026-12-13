@@ -149,7 +149,7 @@ export default function SettingsScreen() {
           </View>
           {!anyShown ? <Notice icon="search-outline" text={`No settings match “${search.trim()}”.`} /> : null}
           {prefsError ? <Notice icon="alert-circle-outline" text={prefsError} tone="danger" /> : null}
-          {!prefs && backend.capabilities.alerts ? <Loading text="Loading your settings…" /> : null}
+          {!prefs && backend.capabilities.alerts ? <Loading text="Loading your settings" variant="settings" /> : null}
 
           {prefs ? (
             <>
@@ -356,7 +356,7 @@ export default function SettingsScreen() {
       <BottomSheet visible={sheet === 'about'} title="About these figures" onClose={() => setSheet(null)}>
         <View style={{ paddingHorizontal: 8, gap: 10, paddingBottom: 8 }}>
           {[
-            ['Refresh.', 'Figures refresh every 15 minutes. Each screen shows when they were last updated.'],
+            ['Up to date.', 'Figures are kept up to date through the day. Each screen shows when they were last updated.'],
             ['Business day.', "A day runs from midnight to midnight in the hospital's time zone."],
             ['Billed', 'is net of discounts and cancelled bills. Refunds reduce Collected instead.'],
             ['Collected', 'is money received, including earlier dues and advances, less refunds.'],

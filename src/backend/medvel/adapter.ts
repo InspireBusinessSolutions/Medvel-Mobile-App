@@ -14,7 +14,7 @@
  *   GET    /users                            active users (for the super-admin picker)
  *   GET    /management/insights/*            figures from the summary tables (see ./insights.ts)
  *   GET    /management/branches              branches this user may see
- *   GET    /management/alerts, PATCH /management/alerts/:id/read, GET|PUT /management/alerts/preferences, /management/alerts/rules
+ *   GET    /management/alerts, PATCH /management/alerts/:id/read, GET /management/alerts/:id/details, GET|PUT /management/alerts/preferences, /management/alerts/rules
  *
  * Not available in this API (so not faked): per-alert "urgent" flags, custom
  * alert rules, and separate limits for discounts, refunds and cancellations
@@ -39,6 +39,8 @@ import type { MedvelDeviceSessionDto, MedvelMobileAuthResponse, MedvelTotpSetupR
 import {
   fromPreferencesPatch,
   toAppAlert,
+  toAlertDetails,
+  type MedvelAlertDetailsDto,
   toBedsNow,
   toBranchAccess,
   toFigure,
@@ -351,6 +353,9 @@ export function createMedvelBackend({
     },
     async markAlertRead(id) {
       await http.request(`/management/alerts/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
+    },
+    async getAlertDetails(id) {
+      return toAlertDetails(await http.request<MedvelAlertDetailsDto>(`/management/alerts/${encodeURIComponent(id)}/details`));
     },
     async listAlertRules() {
       try {

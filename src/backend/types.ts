@@ -346,6 +346,59 @@ export interface AppAlert {
   read: boolean;
   /** The figure behind it, opened on tap. */
   opens: { figure: FigureKey; date: string };
+  /** A bill or refund alert: tapping opens its details (bill number, UHID, who authorised it). */
+  hasDetails: boolean;
+}
+
+/** The bill behind a discount, cancellation or large-bill alert. Rupees. Patients by UHID only. */
+export interface AlertBill {
+  invoiceNumber: string;
+  status: string;
+  billDate: string;
+  uhid: string | null;
+  visitType: string | null;
+  department: string | null;
+  branch: string | null;
+  doctor: string | null;
+  gross: number;
+  discount: number;
+  net: number;
+  paid: number;
+  refunded: number;
+  due: number;
+  createdBy: string | null;
+  discountAuthorizedBy: string | null;
+  /** Approved discount schemes on an OT bill, with who approved each scheme. */
+  discountSchemes: AlertDiscountScheme[];
+  discountLines: { description: string; discount: number }[];
+  cancelledAt: string | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
+}
+
+export interface AlertDiscountScheme {
+  name: string;
+  discountPercent: number | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+}
+
+export interface AlertRefund {
+  amount: number;
+  method: string;
+  reason: string;
+  refundedAt: string;
+  refundedBy: string | null;
+  invoiceNumber: string | null;
+  uhid: string | null;
+}
+
+export interface AlertDetails {
+  alertId: string;
+  type: string;
+  amount: number | null;
+  bill: AlertBill | null;
+  refund: AlertRefund | null;
 }
 
 export type DefaultRange = 'today' | 'yesterday' | 'last_7_days' | 'last_30_days' | 'this_month';
@@ -725,6 +778,8 @@ export interface Backend {
   updateAlertRule(rule: Pick<AlertRule, 'id' | 'kind'>, patch: { threshold?: number; enabled?: boolean; urgent?: boolean }): Promise<AlertRule>;
   deleteAlertRule(id: string): Promise<void>;
   markAlertRead(id: string): Promise<void>;
+  /** The bill or refund behind an alert, looked up now. */
+  getAlertDetails(id: string): Promise<AlertDetails>;
   getPreferences(): Promise<UserPreferences>;
   updatePreferences(patch: Partial<UserPreferences>): Promise<UserPreferences>;
 }

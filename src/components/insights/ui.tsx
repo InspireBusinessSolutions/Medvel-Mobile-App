@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { FigureUnit } from '@/backend/types';
 import { changeOf } from '@/insights/periods';
 import { useInsights } from '@/insights/InsightsProvider';
 import { colors, palette } from '@/theme';
+import { Skeleton, type SkeletonVariant } from './Skeleton';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -266,13 +267,9 @@ export function Notice({ icon, text, tone = 'muted', onRetry }: { icon: IconName
 }
 
 /** Something is loading: a spinner and what is coming (announced to screen readers). */
-export function Loading({ text }: { text: string }) {
-  return (
-    <View style={[s.notice, s.loading]} accessible accessibilityRole="progressbar" accessibilityLabel={text} accessibilityLiveRegion="polite">
-      <ActivityIndicator size="small" color={colors.brand} />
-      <Text style={[s.noticeText, { color: colors.muted }]}>{text}</Text>
-    </View>
-  );
+/** A skeleton in the shape of what is loading; `text` is read out by screen readers. */
+export function Loading({ text, variant = 'report' }: { text: string; variant?: SkeletonVariant }) {
+  return <Skeleton variant={variant} label={text} />;
 }
 
 export const s = StyleSheet.create({

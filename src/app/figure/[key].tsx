@@ -131,8 +131,17 @@ export default function FigureScreen() {
 
   // Finance access only changes what is loaded when one doctor is chosen.
   const financeKey = docId ? (options?.doctorFinance ?? null) : null;
-  const reqKey = JSON.stringify([key, branchId, period, offset, custom, compare, deptId, docId, duesSort, reload, financeKey]);
+  const viewKey = JSON.stringify([key, branchId, period, offset, custom, compare, deptId, docId, duesSort, financeKey]);
+  const reqKey = JSON.stringify([viewKey, reload]);
   const loading = allowed && doneKey !== reqKey;
+  // Reloading the same view (the 15-minute refresh) is silent: the figures stay
+  // as they are and change in place. Only another view, or a pull-down, shows it.
+  const changing = loading && (doneKey == null || (JSON.parse(doneKey) as [string, number])[0] !== viewKey);
+  const [pulled, setPulled] = useState(-1);
+  const pullDown = () => {
+    setPulled(reload + 1);
+    setReload(reload + 1);
+  };
 
   useEffect(() => {
     if (!allowed) return;
@@ -286,7 +295,7 @@ export default function FigureScreen() {
         testID="figure-scroll"
         style={{ backgroundColor: colors.bg }}
         contentContainerStyle={[st.body, wide && wideBody]}
-        refreshControl={<RefreshControl refreshing={loading && !!fig} onRefresh={() => setReload((n) => n + 1)} tintColor={colors.brand} />}>
+        refreshControl={<RefreshControl refreshing={loading && !!fig && pulled === reload} onRefresh={pullDown} tintColor={colors.brand} />}>
         {!allowed ? (
           <Notice icon="lock-closed-outline" text="Revenue, collections and dues aren't part of your access. A super admin can change this." />
         ) : (
@@ -322,14 +331,14 @@ export default function FigureScreen() {
               <Notice icon={error.denied ? 'lock-closed-outline' : 'alert-circle-outline'} tone={error.denied ? 'muted' : 'danger'} text={error.message} onRetry={error.denied ? undefined : () => setReload((n) => n + 1)} />
             ) : null}
             {error && fig ? <Notice icon="cloud-offline-outline" tone="warn" text={`${error.message} Showing the last figures loaded.`} onRetry={() => setReload((n) => n + 1)} /> : null}
-            {!fig && !error ? <Loading text="Loading…" /> : null}
+            {!fig && !error ? <Loading text="Loading figures" variant="figure" /> : null}
 
             {fig ? (
               fig.unavailable ? (
                 <Notice icon="information-circle-outline" text={fig.unavailable} />
               ) : (
                 <>
-                  <Card style={{ opacity: loading ? 0.6 : 1 }}>
+                  <Card style={{ opacity: changing ? 0.6 : 1 }}>
                     <CardLabel>{info.totalLabel}</CardLabel>
                     <Text style={st.total} accessibilityLabel={`${info.title}: ${formatValue(fig.unit, fig.total)}`}>
                       {formatValue(fig.unit, fig.total)}
@@ -452,7 +461,7 @@ export default function FigureScreen() {
                   ) : null}
 
                   <Text style={st.asof}>
-                    {fig.refreshedAt ? `Updated ${timeOf(fig.refreshedAt)} · figures refresh every 15 minutes` : 'Figures refresh every 15 minutes'}
+                    {fig.refreshedAt ? `Updated ${timeOf(fig.refreshedAt)}` : ''}
                   </Text>
                 </>
               )

@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { AppAlert } from '@/backend/types';
 import { BackButton, Notice } from '@/components/insights/ui';
 import { alertIcon } from '@/insights/alertIcons';
+import { openAlert } from '@/insights/openAlert';
 import { useInsights } from '@/insights/InsightsProvider';
 import { addDays, dateLabel, time12, todayIn } from '@/insights/periods';
 import { usePeriodicRefresh } from '@/insights/usePeriodicRefresh';
@@ -87,7 +88,7 @@ export default function NotificationsScreen() {
 
   const open = (a: AppAlert) => {
     if (!a.read) void markRead(a.id);
-    router.push({ pathname: '/figure/[key]', params: { key: a.opens.figure, date: a.opens.date } });
+    openAlert(a);
   };
 
   const quietStart = prefs?.quietHoursStart ?? null;

@@ -94,8 +94,12 @@ export function ReportFrame<T extends Dated>({
     () => ({ branchId, compare, ...(custom ? { from: custom.from, to: custom.to } : period ? { period, offset } : {}) }),
     [branchId, compare, custom, period, offset],
   );
-  const reqKey = JSON.stringify([query, reload]);
+  const viewKey = JSON.stringify(query);
+  const reqKey = JSON.stringify([viewKey, reload]);
   const loading = doneKey !== reqKey;
+  // The 15-minute refresh of the same view is silent; see the figure screen.
+  const changing = loading && (doneKey == null || (JSON.parse(doneKey) as [string, number])[0] !== viewKey);
+  const [pulled, setPulled] = useState(-1);
 
   useEffect(() => {
     const id = ++req.current;
@@ -119,6 +123,10 @@ export function ReportFrame<T extends Dated>({
 
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   usePeriodicRefresh(refresh, true, backend.refreshNow);
+  const pullDown = () => {
+    setPulled(reload + 1);
+    setReload(reload + 1);
+  };
 
   const f: FrameState = { query, period: custom ? null : period, offset, words: periodWords(custom ? null : period, offset), wide, compare, setCompare };
   const heading = periodText
@@ -197,16 +205,16 @@ export function ReportFrame<T extends Dated>({
         testID={`${screen}-scroll`}
         style={{ backgroundColor: colors.bg }}
         contentContainerStyle={[st.body, wide && st.bodyWide]}
-        refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={refresh} tintColor={colors.brand} />}>
+        refreshControl={<RefreshControl refreshing={loading && !!data && pulled === reload} onRefresh={pullDown} tintColor={colors.brand} />}>
         {error && !data ? (
           <Notice icon={error.denied ? 'lock-closed-outline' : 'alert-circle-outline'} tone={error.denied ? 'muted' : 'danger'} text={error.message} onRetry={error.denied ? undefined : refresh} />
         ) : null}
         {error && data ? <Notice icon="cloud-offline-outline" tone="warn" text={`${error.message} Showing the last figures loaded.`} onRetry={refresh} /> : null}
-        {!data && !error ? <Loading text="Loading…" /> : null}
+        {!data && !error ? <Loading text="Loading figures" variant="report" /> : null}
         {data ? (
-          <View style={[st.cards, wide && st.cardsWide, { opacity: loading ? 0.6 : 1 }]}>
+          <View style={[st.cards, wide && st.cardsWide, { opacity: changing ? 0.6 : 1 }]}>
             {children(data, f)}
-            <Text style={st.asof}>{data.refreshedAt ? `Updated ${timeOf(data.refreshedAt)} · figures refresh every 15 minutes` : 'Figures refresh every 15 minutes'}</Text>
+            <Text style={st.asof}>{data.refreshedAt ? `Updated ${timeOf(data.refreshedAt)}` : ''}</Text>
           </View>
         ) : null}
       </ScrollView>

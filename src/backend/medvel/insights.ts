@@ -10,6 +10,7 @@
  * Money arrives in paise and leaves here in rupees.
  */
 import type {
+  AlertDetails,
   StaffDirectory,
   AlertRule,
   AlertRuleKind,
@@ -161,6 +162,47 @@ export interface MedvelAlertDto {
   urgent?: boolean;
   notifyAfter?: string | null;
 }
+
+export interface MedvelAlertDetailsDto {
+  alertId: string;
+  type: string;
+  amountPaise: number | null;
+  bill: {
+    invoiceNumber: string; status: string; billDate: string; uhid: string | null; visitType: string | null;
+    department: string | null; branch: string | null; doctor: string | null;
+    grossPaise: number; discountPaise: number; netPaise: number; paidPaise: number; refundedPaise: number; duePaise: number;
+    createdBy: string | null; discountAuthorizedBy: string | null;
+    discountSchemes?: { name: string; discountPercent: number | null; approvedBy: string | null; approvedAt: string | null }[];
+    discountLines?: { description: string; discountPaise: number }[];
+    cancelledAt: string | null; cancelledBy: string | null; cancelReason: string | null;
+  } | null;
+  refund: { amountPaise: number; method: string; reason: string; refundedAt: string; refundedBy: string | null; invoiceNumber: string | null; uhid: string | null } | null;
+}
+
+export function toAlertDetails(d: MedvelAlertDetailsDto): AlertDetails {
+  const b = d.bill;
+  const r = d.refund;
+  return {
+    alertId: d.alertId,
+    type: d.type,
+    amount: d.amountPaise != null ? rupees(d.amountPaise) : null,
+    bill: b
+      ? {
+          invoiceNumber: b.invoiceNumber, status: b.status, billDate: b.billDate, uhid: b.uhid, visitType: b.visitType,
+          department: b.department, branch: b.branch, doctor: b.doctor,
+          gross: rupees(b.grossPaise), discount: rupees(b.discountPaise), net: rupees(b.netPaise), paid: rupees(b.paidPaise),
+          refunded: rupees(b.refundedPaise), due: rupees(b.duePaise),
+          createdBy: b.createdBy, discountAuthorizedBy: b.discountAuthorizedBy, discountSchemes: (b.discountSchemes ?? []).map((x) => ({ name: x.name, discountPercent: num(x.discountPercent), approvedBy: str(x.approvedBy), approvedAt: str(x.approvedAt) })),
+          discountLines: (b.discountLines ?? []).map((l) => ({ description: l.description, discount: rupees(l.discountPaise) })),
+          cancelledAt: b.cancelledAt, cancelledBy: b.cancelledBy, cancelReason: b.cancelReason,
+        }
+      : null,
+    refund: r ? { amount: rupees(r.amountPaise), method: r.method, reason: r.reason, refundedAt: r.refundedAt, refundedBy: r.refundedBy, invoiceNumber: r.invoiceNumber, uhid: r.uhid } : null,
+  };
+}
+
+/** Alerts about one bill or refund: tapping opens its details. */
+export const DETAIL_ALERT_TYPES = new Set(['LARGE_DISCOUNT', 'LARGE_BILL_CANCELLATION', 'LARGE_BILL', 'LARGE_REFUND']);
 
 export interface MedvelPreferencesDto {
   defaultBranchId: string | null;
@@ -448,6 +490,7 @@ export function toAppAlert(d: MedvelAlertDto): AppAlert {
     businessDate: date,
     read: d.readAt != null,
     opens: { figure, date },
+    hasDetails: DETAIL_ALERT_TYPES.has(d.type) && (str(x.invoiceId) != null || str(x.refundId) != null),
   };
 }
 

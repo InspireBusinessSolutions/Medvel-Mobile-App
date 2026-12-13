@@ -78,7 +78,7 @@ export default function StaffScreen() {
     </View>
   ) : !data ? (
     <View style={s.pad}>
-      <Loading text="Loading staff…" />
+      <Loading text="Loading staff" variant="people" />
     </View>
   ) : data.total === 0 ? (
     <View style={s.pad}>
