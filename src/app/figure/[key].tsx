@@ -57,8 +57,17 @@ interface Extras {
 
 const PERIOD_KEYS: readonly string[] = ['day', 'week', 'month', 'quarter', 'year'];
 
-function startFrom(defaultRange: string | undefined, date: string | undefined, today: string, period?: string): { period: PeriodType | null; offset: number; custom: { from: string; to: string } | null } {
-  if (period && PERIOD_KEYS.includes(period)) return { period: period as PeriodType, offset: 0, custom: null };
+function startFrom(
+  defaultRange: string | undefined,
+  date: string | undefined,
+  today: string,
+  period?: string,
+  range?: { from?: string; to?: string; offset?: string },
+): { period: PeriodType | null; offset: number; custom: { from: string; to: string } | null } {
+  const isDate = (d?: string): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (isDate(range?.from) && isDate(range?.to) && range.from <= range.to) return { period: null, offset: 0, custom: { from: range.from, to: range.to } };
+  const off = Number(range?.offset);
+  if (period && PERIOD_KEYS.includes(period)) return { period: period as PeriodType, offset: Number.isInteger(off) && off <= 0 ? off : 0, custom: null };
   if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) return { period: 'day', offset: Math.min(0, -daysBetween(date, today)), custom: null };
   switch (defaultRange) {
     case 'yesterday':
@@ -75,19 +84,19 @@ function startFrom(defaultRange: string | undefined, date: string | undefined, t
 }
 
 export default function FigureScreen() {
-  const params = useLocalSearchParams<{ key: string; date?: string; period?: string; dept?: string; doc?: string; docName?: string }>();
+  const params = useLocalSearchParams<{ key: string; date?: string; period?: string; offset?: string; from?: string; to?: string; compare?: string; dept?: string; doc?: string; docName?: string }>();
   const key: FigureKey = isFigureKey(params.key) ? params.key : 'billed';
   const info = FIGURES[key];
   const { backend } = useSession();
   const ins = useInsights();
   const { branchId, canSee } = ins;
   const deviceToday = useMemo(() => todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'), []);
-  const start = useMemo(() => startFrom(ins.prefs?.defaultRange, params.date, deviceToday, params.period), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = useMemo(() => startFrom(ins.prefs?.defaultRange, params.date, deviceToday, params.period, { from: params.from, to: params.to, offset: params.offset }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [period, setPeriod] = useState<PeriodType | null>(start.period);
   const [offset, setOffset] = useState(start.offset);
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(start.custom);
-  const [compare, setCompare] = useState<CompareMode>('previous');
+  const [compare, setCompare] = useState<CompareMode>(params.compare === 'last_year' ? 'last_year' : 'previous');
   // A scorecard row opens its trend: start filtered to that department or doctor.
   const [dept, setDept] = useState<string | null>(params.dept || null);
   const [doc, setDoc] = useState<{ id: string; name: string; departmentId: string | null } | null>(
@@ -824,7 +833,7 @@ const PART_NAMES: Record<BillPart, string> = { gross: 'Gross billing', discounts
 const PART_COLUMN: Record<BillPart, string> = { gross: 'Gross', discounts: 'Discount', cancelled: 'Cancelled', refunds: 'Refunded' };
 
 /** Gross billing less discounts and cancellations = billed; refunds apart (MA-REV-01). Each line opens its bills. */
-function RevenueCard({ fig, words, onPart }: { fig: Figure; words: string; onPart: (p: BillPart) => void }) {
+function RevenueCard({ fig, words, onPart }: { fig: Figure; words: string; onPart: (p: BillPart | undefined) => void }) {
   const p = fig.parts;
   if (!p) return null;
   const c = fig.compareParts;
@@ -841,12 +850,18 @@ function RevenueCard({ fig, words, onPart }: { fig: Figure; words: string; onPar
       <MoneyRow swatch={{ backgroundColor: palette.brand700 }} label="Gross billing" value={formatInr(p.gross)} extra={vs(p.gross, c?.gross)} onPress={open('gross')} hint={hint} />
       <MoneyRow swatch={{ backgroundColor: '#f59e0b' }} label="Discounts" value={`− ${formatInr(p.discounts)}`} extra={vs(p.discounts, c?.discounts)} onPress={open('discounts')} hint={hint} />
       <MoneyRow swatch={{ backgroundColor: palette.ink300 }} label="Cancellations" value={`− ${formatInr(p.cancelled)}`} extra={vs(p.cancelled, c?.cancelled)} onPress={open('cancelled')} hint={hint} />
-      <View style={[st.mRow, st.mTotal]}>
+      {/* Net billed: every bill that counts in the figure (no part), net of discounts and cancellations. */}
+      <Pressable
+        onPress={() => onPart(undefined)}
+        accessibilityRole="button"
+        accessibilityLabel={`Net billed: ${formatInr(fig.total ?? p.gross - p.discounts - p.cancelled)}`}
+        accessibilityHint={hint}
+        style={[st.mRow, st.mTotal]}>
         <View style={st.sw} />
-        <Text style={[st.mLabel, { fontWeight: '700' }]}>Net billed</Text>
+        <Text style={[st.mLabel, { fontWeight: '700', color: colors.info }]}>Net billed</Text>
         <Text style={st.mVal}>{formatInr(fig.total ?? p.gross - p.discounts - p.cancelled)}</Text>
-        <View style={{ width: 16 }} />
-      </View>
+        <Ionicons name="chevron-forward" size={16} color={palette.ink400} />
+      </Pressable>
       <MoneyRow swatch={{ borderWidth: 1.5, borderColor: palette.ink400 }} label="Refunds paid out" value={formatInr(p.refunds)} extra={vs(p.refunds, c?.refunds)} onPress={open('refunds')} hint={hint} />
       <Text style={st.note}>Refunds are money paid back on earlier bills: they lower collections, not billing.</Text>
     </Card>

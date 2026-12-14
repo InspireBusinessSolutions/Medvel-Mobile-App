@@ -181,6 +181,7 @@ function Gate() {
             <Stack.Screen name="figure/[key]" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="notifications" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="alert/[id]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="daily-summary" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="devices" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="manage-users" options={{ animation: 'slide_from_right' }} />

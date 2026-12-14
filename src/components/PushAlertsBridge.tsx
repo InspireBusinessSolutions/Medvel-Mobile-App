@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 
 import { deviceId } from '@/device/identity';
+import { dailySummaryDate } from '@/insights/pushTarget';
 import { configureForegroundAlerts, enablePushAlerts, pushPlatform, pushStatus, remotePushSupported, type PushPlatform } from '@/device/push';
 import { useInsights } from '@/insights/InsightsProvider';
 import { useSession } from '@/session/SessionProvider';
@@ -12,7 +13,8 @@ configureForegroundAlerts();
 /**
  * Connects push alerts to the app: registers this phone after sign-in (and
  * when its token changes), refreshes Notifications when an alert arrives,
- * and opens Notifications when one is tapped, once the app is unlocked.
+ * and opens Notifications when one is tapped (the daily summary opens that
+ * day's summary), once the app is unlocked.
  * Renders nothing.
  */
 export function PushAlertsBridge({ ready }: { ready: boolean }) {
@@ -21,13 +23,18 @@ export function PushAlertsBridge({ ready }: { ready: boolean }) {
   const ownerKey = cacheOwner ? `${cacheOwner.userId}@${cacheOwner.organizationId}` : '';
   const registeredFor = useRef('');
   const pendingOpen = useRef(false);
+  // The daily summary push opens that day's summary; any other alert opens Notifications.
+  const pendingSummary = useRef<string | null>(null);
   const enabled = backend.capabilities.pushAlerts;
   const readyRef = useRef(ready);
 
   const openNow = useCallback(() => {
     pendingOpen.current = false;
+    const summaryDate = pendingSummary.current;
+    pendingSummary.current = null;
     void refreshAlerts();
-    router.push('/notifications');
+    if (summaryDate) router.push({ pathname: '/daily-summary', params: { date: summaryDate } });
+    else router.push('/notifications');
   }, [refreshAlerts]);
   const openSoon = useRef(openNow);
 
@@ -77,7 +84,8 @@ export function PushAlertsBridge({ ready }: { ready: boolean }) {
   // A tapped alert opens Notifications, after unlock if the app was locked.
   useEffect(() => {
     if (!enabled) return;
-    const tapped = () => {
+    const tapped = (r: Notifications.NotificationResponse) => {
+      pendingSummary.current = dailySummaryDate(r);
       pendingOpen.current = true;
       if (readyRef.current) openSoon.current();
     };
@@ -87,7 +95,7 @@ export function PushAlertsBridge({ ready }: { ready: boolean }) {
       .then((r) => {
         if (!r) return;
         void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-        tapped();
+        tapped(r);
       })
       .catch(() => undefined);
     return () => sub.remove();
@@ -95,3 +103,4 @@ export function PushAlertsBridge({ ready }: { ready: boolean }) {
 
   return null;
 }
+

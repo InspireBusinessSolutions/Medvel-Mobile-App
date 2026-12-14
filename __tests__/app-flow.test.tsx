@@ -529,6 +529,17 @@ function handle(method: string, path: string, headers: Record<string, string>, b
         refund: null,
       });
     }
+    if (path === '/management/alerts/daily-summary' && method === 'GET') {
+      if (query.get('businessDate') !== '2026-12-09') return reply(404, { error: 'No daily summary snapshot exists for this business date yet' });
+      const p = (current: number, previous: number | null) => ({ current, previous, change: null, changePercent: null, trend: 'UP' });
+      return reply(200, {
+        businessDate: '2026-12-09', timeZone: 'Asia/Kolkata', createdAt: '2026-12-09T15:30:00.000Z', range: {},
+        summary: {
+          businessDate: '2026-12-09', billedRevenuePaise: p(150_000_000, 120_000_000), collectionsPaise: p(130_000_000, 140_000_000),
+          opdVisits: p(398, 380), admissions: p(29, 25), discharges: p(26, 30), bedOccupancyPercent: { ...p(80, 78), occupiedBeds: 160, totalBeds: 200 },
+        },
+      });
+    }
     if (path === '/management/alerts/al3/details' && method === 'GET') {
       return reply(200, {
         alertId: 'al3', type: 'LARGE_DISCOUNT', amountPaise: 4_000_000,
@@ -2649,4 +2660,151 @@ test('push: iPhone denied: nothing registered, the inbox still works', async () 
   await tick(50);
   expect(pushPuts()).toHaveLength(0);
   expect(screen.getByLabelText('Notifications, 1 unread')).toBeTruthy();
+});
+
+
+// ---------- daily summary, leaderboard dates and compare, bed-days, definitions ----------
+
+test('DAILY-01: the daily summary opens the day as sent; each figure opens its own screen for that day', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Notifications, \d+ unread$/));
+  await fireEvent.press((await screen.findAllByText('Daily summary')).at(-1)!);
+  expect(await screen.findByText('Daily summary · Wed 9 Dec')).toBeTruthy();
+  expect(calls('/management/alerts/daily-summary')[0].query).toMatchObject({ businessDate: '2026-12-09' });
+  for (const label of [/^Billed: ₹15\.0 L\. Open$/, /^Collected: ₹13\.0 L\. Open$/, /^OPD visits: 398\. Open$/, /^Admissions: 29\. Open$/, /^Discharges: 26\. Open$/, /^Bed occupancy: 80%, 160 of 200 beds\. Open$/]) {
+    expect(screen.getByLabelText(label)).toBeTruthy();
+  }
+  expect(screen.getAllByText('vs day before').length).toBeGreaterThan(0);
+  expect(screen.getByText(/^As sent at \d{1,2}:\d{2} [ap]m, each against the whole of the day before\./)).toBeTruthy();
+  // A figure opens for that day (yesterday here).
+  await fireEvent.press(screen.getByLabelText(/^OPD visits: 398\. Open$/));
+  await waitFor(() => expect(metricCalls('opd').at(-1)!.query).toMatchObject({ from: '2026-12-09', to: '2026-12-09' }));
+});
+
+test('DAILY-01: a day with no summary says so', async () => {
+  srv.alerts[1] = { ...srv.alerts[1], businessDate: '2026-12-08' };
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Notifications, \d+ unread$/));
+  await fireEvent.press((await screen.findAllByText('Daily summary')).at(-1)!);
+  expect(await screen.findByText('No daily summary was sent for this day.')).toBeTruthy();
+  expect(screen.queryByText('Retry')).toBeNull();
+});
+
+test('push: tapping the daily summary opens that day\'s summary', async () => {
+  onAndroid();
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  const tap = { ...tapResponse, notification: { request: { content: { data: { alertId: 'al2', type: 'DAILY_SUMMARY', businessDate: '2026-12-09' } } } } };
+  await act(async () => mockPush.response$.forEach((l) => l(tap)));
+  expect(await screen.findByText('Daily summary · Wed 9 Dec')).toBeTruthy();
+  expect(screen.queryByText('Mark all read')).toBeNull();
+});
+
+test('Leaderboard and AI Summary carry the app header: logo, name, branch and notifications', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Leaderboard/));
+  expect(await screen.findByText('LEADERBOARD · REVENUE RANKINGS')).toBeTruthy();
+  expect(screen.getByText('Medvel')).toBeTruthy();
+  expect(screen.getByLabelText(/^Branch: .*Change branch$/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Notifications, \d+ unread$/)).toBeTruthy();
+  expect(screen.queryByText(/^Updated /)).toBeNull();
+  await fireEvent.press(screen.getByLabelText('AI Summary'));
+  expect(await screen.findByText('Medvel')).toBeTruthy();
+  expect(screen.getByLabelText(/^Branch: .*Change branch$/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Notifications, \d+ unread$/)).toBeTruthy();
+  expect(screen.queryByText(/^Updated /)).toBeNull();
+  await fireEvent.press(screen.getByLabelText(/^Notifications, \d+ unread$/));
+  expect(await screen.findByText('Mark all read')).toBeTruthy();
+});
+
+test('Leaderboard: custom dates and compare with last year, for rankings and scorecards', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Leaderboard/));
+  await screen.findByText('Department rankings');
+  await fireEvent.press(screen.getByRole('radio', { name: 'Last year' }));
+  await waitFor(() => expect(metricCalls('billed').at(-1)!.query).toMatchObject({ compare: 'last_year', period: 'month', offset: '0', groupBy: 'department' }));
+  await fireEvent.press(screen.getByLabelText('Custom dates'));
+  await fireEvent.press(await screen.findByLabelText('1 Dec 2026'));
+  await fireEvent.press(screen.getByLabelText('5 Dec 2026'));
+  await fireEvent.press(screen.getByText('Show these dates'));
+  await waitFor(() => expect(metricCalls('billed').at(-1)!.query).toMatchObject({ from: '2026-12-01', to: '2026-12-05', compare: 'last_year' }));
+  expect(metricCalls('billed').at(-1)!.query?.period).toBeUndefined();
+  expect(screen.getByText(/change against the same dates last year/)).toBeTruthy();
+  // The stepper cannot move custom dates.
+  expect(screen.getByLabelText('Previous period')).toBeDisabled();
+  // Scorecards follow the same dates and comparison.
+  await fireEvent.press(screen.getByText('Scorecards'));
+  await screen.findByLabelText(/^Cardiology\. /);
+  for (const f of ['opd', 'admissions', 'surgeries', 'billed', 'averageStay', 'bedDays']) {
+    expect(metricCalls(f).at(-1)!.query).toMatchObject({ from: '2026-12-01', to: '2026-12-05', compare: 'last_year', groupBy: 'department' });
+  }
+  expect(screen.getByText(/^Each figure against the same dates last year\./)).toBeTruthy();
+  // Back to a whole period.
+  await fireEvent.press(screen.getByRole('tab', { name: 'Week' }));
+  await waitFor(() => expect(metricCalls('opd').at(-1)!.query).toMatchObject({ period: 'week', offset: '0', compare: 'last_year' }));
+});
+
+test('PERF-01: department scorecard shows occupied bed-days by the admitting doctor\'s department', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Leaderboard/));
+  await fireEvent.press(await screen.findByText('Scorecards'));
+  const row = await screen.findByLabelText(/^Cardiology\. .*Bed-days 10.*Open trend$/);
+  expect(row).toBeTruthy();
+  expect(metricCalls('bedDays').at(-1)!.query).toMatchObject({ groupBy: 'department', compare: 'previous', period: 'month' });
+  expect(screen.getByText(/counted by the admitting doctor's department/)).toBeTruthy();
+  expect(screen.queryByText(/Occupancy is not split by department/)).toBeNull();
+  // Doctors have no bed-days column.
+  await fireEvent.press(screen.getByText('Doctors'));
+  await screen.findByLabelText(/^Dr\. Meera Iyer\. /);
+  expect(screen.getByLabelText(/^Dr\. Meera Iyer\. /).props.accessibilityLabel).not.toMatch(/Bed-days/);
+});
+
+test('MA-REV-01: net billed opens every bill behind the figure', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Billed today /));
+  await fireEvent.press(await screen.findByLabelText(/^Net billed: ₹/));
+  await waitFor(() => expect(calls('/management/insights/bills')).toHaveLength(1));
+  expect(calls('/management/insights/bills')[0].query).toMatchObject({ metric: 'billed', period: 'day' });
+  expect(calls('/management/insights/bills')[0].query?.part).toBeUndefined();
+  expect(await screen.findByText('IP-24817')).toBeTruthy();
+});
+
+test('About these figures: versioned definitions and what changed', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await openSettings();
+  await fireEvent.press(screen.getByLabelText('About these figures'));
+  expect(await screen.findByText('Definitions v1 · 13 Dec 2026')).toBeTruthy();
+  for (const t of ['Gross billed', 'Net revenue (Billed)', 'Collected', 'Outstanding', 'OPD visits', 'Bed occupancy', 'IPD patients and bed-days', 'Average length of stay (ALOS)', 'ARPOB', 'Business day.', 'Financial year.']) {
+    expect(screen.getByText(t)).toBeTruthy();
+  }
+  expect(screen.getByText('What changed')).toBeTruthy();
+  expect(screen.getByText(/^• v1 \(13 Dec 2026\): first published definitions/)).toBeTruthy();
+});
+
+test('notifications: the filter bar scrolls sideways so every filter shows in full', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText(/^Notifications, \d+ unread$/));
+  const bar = await screen.findByTestId('notification-filters');
+  expect(bar.props.horizontal).toBe(true);
+  for (const t of [/^All · \d+$/, /^Alerts · \d+$/, /^Targets · \d+$/, /^Summaries · \d+$/]) expect(screen.getByText(t)).toBeTruthy();
+  await fireEvent.press(screen.getByText(/^Summaries · \d+$/));
+  expect(screen.getByRole('button', { name: /^Summaries · \d+$/ })).toBeSelected();
+  expect(screen.queryByText(/^Bed occupancy/)).toBeNull();
 });

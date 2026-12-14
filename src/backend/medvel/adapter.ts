@@ -39,7 +39,7 @@ import type { MedvelDeviceSessionDto, MedvelMobileAuthResponse, MedvelTotpSetupR
 import {
   fromPreferencesPatch,
   toAppAlert,
-  toAlertDetails,
+  toAlertDetails, toDailySummary, type MedvelDailySummaryDto,
   type MedvelAlertDetailsDto,
   toBedsNow,
   toBranchAccess,
@@ -356,6 +356,9 @@ export function createMedvelBackend({
     },
     async getAlertDetails(id) {
       return toAlertDetails(await http.request<MedvelAlertDetailsDto>(`/management/alerts/${encodeURIComponent(id)}/details`));
+    },
+    async getDailySummary(date) {
+      return toDailySummary(await http.request<MedvelDailySummaryDto>('/management/alerts/daily-summary', { query: { businessDate: date } }));
     },
     async listAlertRules() {
       try {

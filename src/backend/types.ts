@@ -97,7 +97,8 @@ export type FigureKey =
   | 'inpatients'
   | 'occupancy'
   | 'conversion'
-  | 'averageStay';
+  | 'averageStay'
+  | 'bedDays';
 export type FigureUnit = 'money' | 'count' | 'percent' | 'days';
 export type PeriodType = 'day' | 'week' | 'month' | 'quarter' | 'year';
 /** previous = the period before; last_week = the same weekdays a week earlier. */
@@ -399,6 +400,25 @@ export interface AlertDetails {
   amount: number | null;
   bill: AlertBill | null;
   refund: AlertRefund | null;
+}
+
+/** One figure of a daily summary: the day's reading and the day before's. Money in rupees. */
+export interface DailySummaryFigure {
+  figure: FigureKey;
+  label: string;
+  unit: 'money' | 'count' | 'percent';
+  value: number | null;
+  /** The day before; null when not known. */
+  compare: number | null;
+  /** Only for occupancy: beds occupied of beds in service. */
+  beds?: { occupied: number; total: number } | null;
+}
+
+/** The daily summary as it was sent (a fixed snapshot of that day). */
+export interface DailySummary {
+  businessDate: string;
+  createdAt: string;
+  figures: DailySummaryFigure[];
 }
 
 export type DefaultRange = 'today' | 'yesterday' | 'last_7_days' | 'last_30_days' | 'this_month';
@@ -780,6 +800,8 @@ export interface Backend {
   markAlertRead(id: string): Promise<void>;
   /** The bill or refund behind an alert, looked up now. */
   getAlertDetails(id: string): Promise<AlertDetails>;
+  /** The daily summary sent for a business day (YYYY-MM-DD). */
+  getDailySummary(date: string): Promise<DailySummary>;
   getPreferences(): Promise<UserPreferences>;
   updatePreferences(patch: Partial<UserPreferences>): Promise<UserPreferences>;
 }

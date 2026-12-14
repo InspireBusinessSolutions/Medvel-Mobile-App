@@ -118,7 +118,13 @@ export default function NotificationsScreen() {
             </Pressable>
           ) : null}
         </View>
-        <View style={[st.row, { gap: 8, justifyContent: 'flex-start' }]}>
+        {/* Scrolls sideways on narrow phones, so every filter (including Summaries) can be reached in full. */}
+        <ScrollView
+          horizontal
+          testID="notification-filters"
+          showsHorizontalScrollIndicator={false}
+          style={st.filterScroll}
+          contentContainerStyle={st.filters}>
           {(
             [
               ['all', 'All'],
@@ -129,12 +135,12 @@ export default function NotificationsScreen() {
           ).map(([k, l]) => {
             const on = filter === k;
             return (
-              <Pressable key={k} onPress={() => setFilter(k)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[st.chip, on && st.chipOn]}>
+              <Pressable key={k} onPress={() => setFilter(k)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[st.chip, { flexShrink: 0 }, on && st.chipOn]}>
                 <Text style={[st.chipText, on && { color: colors.text }]}>{`${l} · ${count(k)}`}</Text>
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
       <ScrollView
         testID="notifications-scroll"
@@ -207,6 +213,8 @@ const st = StyleSheet.create({
   link: { color: palette.brand300, fontSize: 14, fontWeight: '600' },
   chip: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: colors.brandDarkRaised },
   chipOn: { backgroundColor: '#fff' },
+  filterScroll: { flexGrow: 0, marginHorizontal: -14 },
+  filters: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },
   chipText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   quiet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#ede9fe', borderRadius: radius.md, padding: 12 },
   quietText: { flex: 1, color: '#5b21b6', fontSize: 13 },
