@@ -6,6 +6,9 @@ import type { FigureKey } from '@/backend/types';
  */
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
 
+/** IANA timezone used for hospital business dates. The API remains authoritative for the home screen's date. */
+export const HOSPITAL_TIME_ZONE = (process.env.EXPO_PUBLIC_HOSPITAL_TIME_ZONE ?? '').trim() || 'Asia/Kolkata';
+
 /**
  * Release builds block plain http. app.config.js allows it only for
  * non-production builds pointed at a test server (extra.allowHttp).

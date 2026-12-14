@@ -265,10 +265,16 @@ export default function HomeScreen() {
                   </View>
                 ) : null;
               })}
-              <Pressable onPress={() => router.push('/home-layout')} accessibilityRole="button" accessibilityLabel="Arrange Home" style={st.arrange}>
-                <Ionicons name="options-outline" size={15} color={colors.brandText} />
-                <Text style={st.arrangeText}>Arrange Home</Text>
-              </Pressable>
+              <View style={st.homeActions}>
+                <Pressable onPress={() => router.push('/branch-comparison')} accessibilityRole="button" accessibilityLabel="Compare branches" style={st.actionButton}>
+                  <Ionicons name="git-compare-outline" size={15} color={colors.brandText} />
+                  <Text style={st.actionText}>Compare branches</Text>
+                </Pressable>
+                <Pressable onPress={() => router.push('/home-layout')} accessibilityRole="button" accessibilityLabel="Arrange Home" style={st.actionButton}>
+                  <Ionicons name="options-outline" size={15} color={colors.brandText} />
+                  <Text style={st.actionText}>Arrange Home</Text>
+                </Pressable>
+              </View>
             </>
           ) : problem?.kind === 'denied' ? (
             <Notice icon="lock-closed-outline" text="Your account is not allowed to see the management figures. Ask your hospital administrator if you need them." />
@@ -560,7 +566,8 @@ const st = StyleSheet.create({
   section: { gap: 12 },
   third: { flexBasis: '30%' },
   svc: { flexGrow: 1, flexBasis: '30%', minWidth: 150, backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 14, gap: 2 },
-  arrange: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 },
-  arrangeText: { color: colors.brandText, fontWeight: '600', fontSize: 13.5 },
+  homeActions: { flexDirection: 'row', justifyContent: 'center', gap: 16, paddingVertical: 10 },
+  actionButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 },
+  actionText: { color: colors.brandText, fontWeight: '600', fontSize: 13.5 },
   fine: { fontSize: 11.5, color: colors.faint, textAlign: 'center', lineHeight: 16, marginTop: 8 },
 });

@@ -175,6 +175,7 @@ function Gate() {
           <Stack.Protected guard={signedIn}>
             <Stack.Screen name="index" />
             <Stack.Screen name="leaderboard" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="branch-comparison" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="ai-summary" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="staff" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="staff-department/[department]" options={{ animation: 'slide_from_right' }} />
