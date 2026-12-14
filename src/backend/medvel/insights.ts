@@ -11,6 +11,8 @@
  */
 import type {
   AlertDetails,
+  DailySummary,
+  DailySummaryFigure,
   StaffDirectory,
   AlertRule,
   AlertRuleKind,
@@ -62,6 +64,7 @@ const FIGURES: readonly FigureKey[] = [
   'occupancy',
   'conversion',
   'averageStay',
+  'bedDays',
 ];
 const isFigure = (v: unknown): v is FigureKey => typeof v === 'string' && (FIGURES as readonly string[]).includes(v);
 
@@ -177,6 +180,43 @@ export interface MedvelAlertDetailsDto {
     cancelledAt: string | null; cancelledBy: string | null; cancelReason: string | null;
   } | null;
   refund: { amountPaise: number; method: string; reason: string; refundedAt: string; refundedBy: string | null; invoiceNumber: string | null; uhid: string | null } | null;
+}
+
+type MedvelSummaryPair = { current?: unknown; previous?: unknown; occupiedBeds?: unknown; totalBeds?: unknown } | null | undefined;
+export interface MedvelDailySummaryDto {
+  businessDate: string;
+  createdAt: string;
+  summary: Record<string, MedvelSummaryPair> | null;
+}
+
+/** The six figures of the daily summary (DAILY-01). Money figures are null for Level 2 users. */
+const DAILY_FIGURES: { key: string; figure: FigureKey; label: string; unit: 'money' | 'count' | 'percent' }[] = [
+  { key: 'billedRevenuePaise', figure: 'billed', label: 'Billed', unit: 'money' },
+  { key: 'collectionsPaise', figure: 'collected', label: 'Collected', unit: 'money' },
+  { key: 'opdVisits', figure: 'opd', label: 'OPD visits', unit: 'count' },
+  { key: 'admissions', figure: 'admissions', label: 'Admissions', unit: 'count' },
+  { key: 'discharges', figure: 'discharges', label: 'Discharges', unit: 'count' },
+  { key: 'bedOccupancyPercent', figure: 'occupancy', label: 'Bed occupancy', unit: 'percent' },
+];
+
+export function toDailySummary(d: MedvelDailySummaryDto): DailySummary {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const figures = DAILY_FIGURES.flatMap((f): DailySummaryFigure[] => {
+    const p = d.summary?.[f.key];
+    // A money figure hidden for this user's role is left out, not shown as zero.
+    if (!p || typeof p !== 'object') return f.unit === 'money' ? [] : [{ figure: f.figure, label: f.label, unit: f.unit, value: null, compare: null }];
+    const scale = (v: number | null) => (v == null ? null : f.unit === 'money' ? v / 100 : v);
+    const occupied = n(p.occupiedBeds), total = n(p.totalBeds);
+    return [{
+      figure: f.figure,
+      label: f.label,
+      unit: f.unit,
+      value: scale(n(p.current)),
+      compare: scale(n(p.previous)),
+      ...(f.unit === 'percent' ? { beds: occupied != null && total != null ? { occupied, total } : null } : {}),
+    }];
+  });
+  return { businessDate: d.businessDate, createdAt: d.createdAt, figures };
 }
 
 export function toAlertDetails(d: MedvelAlertDetailsDto): AlertDetails {

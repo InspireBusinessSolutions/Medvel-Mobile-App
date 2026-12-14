@@ -1,12 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { FigureUnit } from '@/backend/types';
 import { changeOf } from '@/insights/periods';
 import { useInsights } from '@/insights/InsightsProvider';
+import { Logo } from '@/components/Logo';
+import { useSession } from '@/session/SessionProvider';
 import { colors, palette } from '@/theme';
 import { Skeleton, type SkeletonVariant } from './Skeleton';
 
@@ -198,6 +200,28 @@ export function BellButton() {
   );
 }
 
+/**
+ * The app's top row, as on Home: logo and hospital name, then the branch
+ * picker and the notifications bell. Opens its own branch sheet.
+ */
+export function AppHeader() {
+  const { backend } = useSession();
+  const [sheet, setSheet] = useState(false);
+  return (
+    <View style={s.appHeader}>
+      <View style={s.appBrand}>
+        <Logo size={28} />
+        <Text style={s.appBrandText} numberOfLines={1}>{backend.displayName}</Text>
+      </View>
+      <View style={s.appActions}>
+        <BranchPill onPress={() => setSheet(true)} />
+        {backend.capabilities.alerts ? <BellButton /> : null}
+      </View>
+      <BranchSheet visible={sheet} onClose={() => setSheet(false)} />
+    </View>
+  );
+}
+
 export function BackButton({ onPress }: { onPress?: () => void }) {
   return (
     <Pressable
@@ -274,6 +298,10 @@ export function Loading({ text, variant = 'report' }: { text: string; variant?: 
 
 export const s = StyleSheet.create({
   loading: { justifyContent: 'center', paddingVertical: 22 },
+  appHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 42 },
+  appBrand: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  appBrandText: { color: '#fff', fontSize: 18, fontWeight: '700', flexShrink: 1 },
+  appActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   chipText: { fontSize: 12, fontWeight: '700' },
   chipSuffix: { fontSize: 12 },

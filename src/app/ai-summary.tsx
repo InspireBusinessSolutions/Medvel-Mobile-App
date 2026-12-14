@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ManagementOverviewSummary, PeriodType } from '@/backend/types';
-import { Card, Notice, TabBar } from '@/components/insights/ui';
+import { AppHeader, Card, Loading, Notice, TabBar } from '@/components/insights/ui';
 import { useInsights } from '@/insights/InsightsProvider';
 import { summaryLines } from '@/insights/aiSummaryText';
 import { periodLabel } from '@/insights/periods';
@@ -24,6 +24,8 @@ export default function AiSummaryScreen() {
   const [period, setPeriod] = useState<PeriodType>('month');
   const offset = 0;
   const [reload, setReload] = useState(0);
+  // Only a pull-down shows the spinner.
+  const [pulled, setPulled] = useState(-1);
   const [result, setResult] = useState<{ key: string; data?: ManagementOverviewSummary; error?: string } | null>(null);
 
   const requestKey = `${branchId ?? 'all'}:${period}:${offset}:${reload}`;
@@ -47,9 +49,10 @@ export default function AiSummaryScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <View style={styles.header}>
+        <AppHeader />
         <View style={styles.topRow}>
+          <Ionicons name="sparkles-outline" size={20} color="#fff" />
           <Text style={styles.title} accessibilityRole="header">AI Summary</Text>
-          <Ionicons name="sparkles-outline" size={22} color="#fff" />
         </View>
         <View style={styles.periods} accessibilityRole="tablist">
           {PERIODS.map((item) => {
@@ -71,15 +74,9 @@ export default function AiSummaryScreen() {
 
       <ScrollView
         contentContainerStyle={styles.body}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => setReload((value) => value + 1)} tintColor={colors.brand} />}>
+        refreshControl={<RefreshControl refreshing={loading && pulled === reload} onRefresh={() => { setPulled(reload + 1); setReload((value) => value + 1); }} tintColor={colors.brand} />}>
         {loading ? (
-          <Card style={styles.summaryCard}>
-            <View style={styles.summaryHeading}>
-              <Ionicons name="sparkles-outline" size={20} color={colors.brandText} />
-              <Text style={styles.summaryTitle}>Preparing your overview</Text>
-            </View>
-            <Text style={styles.summaryText}>Reviewing the management figures for {period}.</Text>
-          </Card>
+          <Loading text="Preparing your overview" variant="report" />
         ) : current?.error ? (
           <Notice icon="alert-circle-outline" tone="danger" text={current.error} onRetry={() => setReload((value) => value + 1)} />
         ) : data ? (
@@ -110,7 +107,7 @@ export default function AiSummaryScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.brandDark },
   header: { backgroundColor: colors.brandDark, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 14, gap: 12, borderBottomLeftRadius: 22, borderBottomRightRadius: 22 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 42 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
   title: { flex: 1, color: '#fff', fontSize: 19, fontWeight: '700' },
   periods: { flexDirection: 'row', backgroundColor: colors.brandDarkRaised, borderRadius: 12, padding: 3, gap: 2 },
   periodButton: { flex: 1, minHeight: 36, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },

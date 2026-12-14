@@ -17,6 +17,7 @@ import { formatInr } from '@/lib/format';
 import { savePersonalChoice, screenshotState } from '@/security/screenshotPolicy';
 import { useSecurity } from '@/security/SecurityProvider';
 import { useSession } from '@/session/SessionProvider';
+import { DEFINITIONS } from '@/insights/definitions';
 import { colors, palette, radius } from '@/theme';
 
 /**
@@ -355,20 +356,15 @@ export default function SettingsScreen() {
 
       <BottomSheet visible={sheet === 'about'} title="About these figures" onClose={() => setSheet(null)}>
         <View style={{ paddingHorizontal: 8, gap: 10, paddingBottom: 8 }}>
-          {[
-            ['Up to date.', 'Figures are kept up to date through the day. Each screen shows when they were last updated.'],
-            ['Business day.', "A day runs from midnight to midnight in the hospital's time zone."],
-            ['Billed', 'is net of discounts and cancelled bills. Refunds reduce Collected instead.'],
-            ['Collected', 'is money received, including earlier dues and advances, less refunds.'],
-            ['Outstanding', 'is what is still due on bills. Advances not yet used are not counted.'],
-            ['Bed occupancy', 'counts occupied and assigned beds out of beds in service. Beds under maintenance are left out.'],
-            ['Quarters and years', 'follow the financial year, April to March.'],
-            ['Patients', 'appear only by bill number and UHID, never by name.'],
-            ['Read-only.', 'Nothing in this app can change hospital records.'],
-          ].map(([b, t]) => (
+          <Text style={st.aboutVersion}>{`Definitions v${DEFINITIONS.version} · ${DEFINITIONS.date}`}</Text>
+          {DEFINITIONS.items.map(([b, t]) => (
             <Text key={b} style={st.about}>
               <Text style={{ fontWeight: '700', color: colors.text }}>{b}</Text> {t}
             </Text>
+          ))}
+          <Text style={st.aboutHead} accessibilityRole="header">What changed</Text>
+          {DEFINITIONS.changes.map((c) => (
+            <Text key={c} style={st.about}>{`•  ${c}`}</Text>
           ))}
         </View>
       </BottomSheet>
@@ -482,4 +478,6 @@ const st = StyleSheet.create({
   signOutText: { color: colors.danger, fontSize: 15, fontWeight: '700' },
   sheetNote: { color: colors.muted, fontSize: 12, padding: 12 },
   about: { color: colors.label, fontSize: 14, lineHeight: 20 },
+  aboutVersion: { color: colors.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },
+  aboutHead: { color: colors.text, fontSize: 14, fontWeight: '700', marginTop: 6 },
 });

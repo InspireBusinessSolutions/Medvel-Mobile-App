@@ -1,14 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { Figure, GroupValue, PeriodType } from '@/backend/types';
+import { CalendarRange } from '@/components/insights/CalendarRange';
+import { CompareSwitch } from '@/components/insights/reportUi';
 import { Scorecard } from '@/components/insights/Scorecard';
-import { BackButton, BranchPill, BranchSheet, Card, Loading, Notice, TabBar } from '@/components/insights/ui';
+import { AppHeader, BottomSheet, Card, ChangeChip, Loading, Notice, TabBar } from '@/components/insights/ui';
 import { formatInr } from '@/lib/format';
 import { useInsights } from '@/insights/InsightsProvider';
-import { periodLabel, periodWords } from '@/insights/periods';
+import { periodLabel, periodWords, todayIn } from '@/insights/periods';
 import { usePeriodicRefresh } from '@/insights/usePeriodicRefresh';
 import { useWide, wideBody } from '@/insights/useWide';
 import { useSession } from '@/session/SessionProvider';
@@ -43,7 +45,11 @@ export default function LeaderboardScreen() {
   const [doneKey, setDoneKey] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  const [branchSheet, setBranchSheet] = useState(false);
+  // Custom dates replace the period; compare with the previous period or the same dates last year.
+  const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
+  const [compare, setCompare] = useState<'previous' | 'last_year'>('previous');
+  const [dateSheet, setDateSheet] = useState(false);
+  const deviceToday = useMemo(() => todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'), []);
   const [reload, setReload] = useState(0);
   const sequence = useRef(0);
 
@@ -58,7 +64,8 @@ export default function LeaderboardScreen() {
   const refreshPeriodically = useCallback(() => setReload((value) => value + 1), []);
   usePeriodicRefresh(refreshPeriodically, rankingsOn, backend.refreshNow);
   const effectiveGroupMode = !doctorFinance ? 'departments' : department ? 'doctors' : mode;
-  const viewKey = `${branchId ?? 'all'}:${effectiveGroupMode}:${department?.id ?? ''}:${period}:${offset}`;
+  const rangeKey = custom ? `${custom.from}~${custom.to}` : `${period}:${offset}`;
+  const viewKey = `${branchId ?? 'all'}:${effectiveGroupMode}:${department?.id ?? ''}:${rangeKey}:${compare}`;
   const requestKey = `${viewKey}:${reload}`;
   useEffect(() => {
     if (!rankingsOn) return;
@@ -69,9 +76,8 @@ export default function LeaderboardScreen() {
       figure: 'billed',
       branchId,
       departmentId: department?.id ?? undefined,
-      period,
-      offset,
-      compare: 'previous',
+      ...(custom ? { from: custom.from, to: custom.to } : { period, offset }),
+      compare,
       groupBy: effectiveGroupMode === 'doctors' ? 'doctor' : 'department',
     }).then((result) => {
       if (!active || id !== sequence.current) return;
@@ -86,15 +92,19 @@ export default function LeaderboardScreen() {
       }
     });
     return () => { active = false; };
-  }, [backend, branchId, department?.id, effectiveGroupMode, rankingsOn, offset, period, reload, requestKey]);
+  }, [backend, branchId, department?.id, effectiveGroupMode, rankingsOn, offset, period, custom, compare, reload, requestKey]);
 
   const groups = [...(figure?.groups ?? [])].sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
   // Reloading the same rankings (the 15-minute refresh) keeps them on screen and updates them in place.
   const busy = rankingsOn && doneKey !== requestKey && (doneKey == null || doneKey.slice(0, doneKey.lastIndexOf(':')) !== viewKey);
   const words = periodWords(period, offset);
   const range = view === 'rankings' ? (figure && !busy ? { from: figure.from, periodTo: figure.periodTo } : null) : scoreRange?.period === period && scoreRange.offset === offset ? scoreRange : null;
-  const periodName = range ? periodLabel(period, offset, range.from, range.periodTo) : words.charAt(0).toUpperCase() + words.slice(1);
-  const canGoBack = offset > OLDEST_OFFSET[period];
+  const periodName = custom
+    ? periodLabel(null, 0, custom.from, custom.to)
+    : range
+      ? periodLabel(period, offset, range.from, range.periodTo)
+      : words.charAt(0).toUpperCase() + words.slice(1);
+  const canGoBack = !custom && offset > OLDEST_OFFSET[period];
   const currentError = error?.key === requestKey ? error.message : null;
 
   const onRefresh = async () => {
@@ -114,26 +124,25 @@ export default function LeaderboardScreen() {
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}>
         <View style={s.header}>
-          <View style={s.topRow}>
-            <BackButton />
-            <Text style={s.brandTitle} accessibilityRole="header">Leaderboard</Text>
-            <BranchPill compact onPress={() => setBranchSheet(true)} />
-          </View>
+          <AppHeader />
           <View style={s.intro}>
             <View style={s.heroIcon}><Ionicons name="trophy" size={23} color={palette.brand300} /></View>
             <View style={{ flex: 1 }}>
-              <Text style={s.eyebrow}>{view === 'rankings' ? 'REVENUE RANKINGS' : 'SCORECARDS'}</Text>
+              <Text style={s.eyebrow} accessibilityRole="header">{view === 'rankings' ? 'LEADERBOARD · REVENUE RANKINGS' : 'LEADERBOARD · SCORECARDS'}</Text>
               <Text style={s.heroTitle}>{department ? department.name : 'Top performers'}</Text>
               <Text style={s.heroSubtitle}>{branchName} · {periodName || 'Loading period'}</Text>
             </View>
           </View>
           <View style={s.periodRow} accessibilityRole="tablist">
             {PERIODS.map((item) => {
-              const selected = period === item.key;
-              return <Pressable key={item.key} onPress={() => { setPeriod(item.key); setOffset(0); }} accessibilityRole="tab" accessibilityState={{ selected }} style={[s.periodButton, selected && s.periodButtonSelected]}>
+              const selected = !custom && period === item.key;
+              return <Pressable key={item.key} onPress={() => { setCustom(null); setPeriod(item.key); setOffset(0); }} accessibilityRole="tab" accessibilityState={{ selected }} style={[s.periodButton, selected && s.periodButtonSelected]}>
                 <Text style={[s.periodText, selected && s.periodTextSelected]}>{item.label}</Text>
               </Pressable>;
             })}
+            <Pressable onPress={() => setDateSheet(true)} accessibilityRole="button" accessibilityLabel="Custom dates" accessibilityState={{ selected: !!custom }} style={[s.periodIcon, custom && s.periodButtonSelected]}>
+              <Ionicons name="calendar-outline" size={16} color={custom ? colors.brandText : colors.onDarkMuted} />
+            </Pressable>
           </View>
         </View>
 
@@ -142,10 +151,14 @@ export default function LeaderboardScreen() {
             <ModeButton title="Rankings" icon="trophy-outline" selected={view === 'rankings'} onPress={() => setView('rankings')} />
             <ModeButton title="Scorecards" icon="grid-outline" selected={view === 'scorecards'} onPress={() => setView('scorecards')} />
           </View>
+          <View style={s.compareRow}>
+            <Text style={s.compareLabel}>Compare with</Text>
+            <CompareSwitch value={compare} onChange={setCompare} />
+          </View>
           {view === 'scorecards' ? (
             <>
-              <PeriodNav periodName={periodName} canGoBack={canGoBack} offset={offset} onBack={() => setOffset((n) => n - 1)} onNext={() => setOffset((n) => Math.min(0, n + 1))} />
-              <Scorecard period={period} offset={offset} onRange={setScoreRange} />
+              <PeriodNav periodName={periodName} canGoBack={canGoBack} offset={custom ? 0 : offset} onBack={() => setOffset((n) => n - 1)} onNext={() => setOffset((n) => Math.min(0, n + 1))} />
+              <Scorecard period={period} offset={offset} custom={custom} compare={compare} onRange={setScoreRange} />
             </>
           ) : !hasRevenueAccess ? (
             <Notice icon="lock-closed-outline" text="Revenue rankings are not included in your account access. Ask your hospital administrator to enable revenue access." />
@@ -167,7 +180,7 @@ export default function LeaderboardScreen() {
                 </Pressable>
               ) : null}
 
-              <PeriodNav periodName={periodName} canGoBack={canGoBack} offset={offset} onBack={() => setOffset((n) => n - 1)} onNext={() => setOffset((n) => Math.min(0, n + 1))} />
+              <PeriodNav periodName={periodName} canGoBack={canGoBack} offset={custom ? 0 : offset} onBack={() => setOffset((n) => n - 1)} onNext={() => setOffset((n) => Math.min(0, n + 1))} />
 
               <View style={s.sectionHeading}>
                 <View>
@@ -179,18 +192,28 @@ export default function LeaderboardScreen() {
 
               {busy ? <Loading text="Loading rankings" variant="list" /> : groups.length ? (
                 <Card style={s.rankCard}>
-                  {groups.map((row, index) => <RankingRow key={`${row.key}:${index}`} row={row} rank={index + 1} showDepartment={effectiveGroupMode === 'doctors' && !department} onPress={doctorFinance && effectiveGroupMode === 'departments' && !department && row.key ? () => setDepartment({ id: row.key, name: row.label }) : undefined} />)}
+                  {groups.map((row, index) => <RankingRow key={`${row.key}:${index}`} row={row} rank={index + 1} compareWord={compare === 'last_year' ? 'last year' : 'before'} showDepartment={effectiveGroupMode === 'doctors' && !department} onPress={doctorFinance && effectiveGroupMode === 'departments' && !department && row.key ? () => setDepartment({ id: row.key, name: row.label }) : undefined} />)}
                 </Card>
               ) : (
                 <Card><View style={s.empty}><Ionicons name="bar-chart-outline" size={24} color={colors.muted} /><Text style={s.emptyTitle}>{busy ? 'Loading rankings…' : 'No revenue for this period'}</Text><Text style={s.emptyText}>Try another period or branch.</Text></View></Card>
               )}
-              <Text style={s.footnote}>Ranked by billed revenue · {branchName}</Text>
+              <Text style={s.footnote}>Ranked by billed revenue · {branchName} · change against {compare === 'last_year' ? 'the same dates last year' : custom ? 'the same number of days before' : `the previous ${period}`}</Text>
             </>
           )}
         </View>
       </ScrollView>
       <TabBar current="leaderboard" />
-      <BranchSheet visible={branchSheet} onClose={() => setBranchSheet(false)} />
+      <BottomSheet visible={dateSheet} title="Custom dates" onClose={() => setDateSheet(false)} action="Cancel">
+        <CalendarRange
+          today={deviceToday}
+          initial={custom ?? (range ? { from: range.from, to: range.periodTo } : null)}
+          onApply={(r) => {
+            setCustom(r);
+            setOffset(0);
+            setDateSheet(false);
+          }}
+        />
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -216,7 +239,7 @@ function ModeButton({ title, icon, selected, onPress }: { title: string; icon: '
   </Pressable>;
 }
 
-function RankingRow({ row, rank, showDepartment, onPress }: { row: GroupValue; rank: number; showDepartment: boolean; onPress?: () => void }) {
+function RankingRow({ row, rank, showDepartment, compareWord, onPress }: { row: GroupValue; rank: number; showDepartment: boolean; compareWord: string; onPress?: () => void }) {
   const content = <>
     <View style={[s.rankBadge, rank <= 3 && { backgroundColor: `${MEDALS[rank - 1]}22` }]}>
       {rank <= 3 ? <><Text style={[s.rankNumber, { color: MEDALS[rank - 1] }]}>{rank}</Text><Ionicons name="trophy" size={12} color={MEDALS[rank - 1]} /></> : <Text style={s.rankNumber}>{rank}</Text>}
@@ -226,7 +249,10 @@ function RankingRow({ row, rank, showDepartment, onPress }: { row: GroupValue; r
       {showDepartment && row.departmentName ? <Text style={s.deptName} numberOfLines={1}>{row.departmentName}</Text> : null}
     </View>
     <View style={s.valueCopy}>
-      <Text style={s.revenue}>{row.value == null ? '—' : formatInr(row.value)}</Text>
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text style={s.revenue}>{row.value == null ? '—' : formatInr(row.value)}</Text>
+        <ChangeChip unit="money" cur={row.value} prev={row.compareValue} variant="plain" suffix={compareWord === 'last year' ? 'vs last year' : undefined} />
+      </View>
       {onPress ? <Ionicons name="chevron-forward" size={15} color={colors.muted} /> : null}
     </View>
   </>;
@@ -237,8 +263,6 @@ const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { paddingBottom: 24 },
   header: { backgroundColor: colors.brandDark, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 22, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, gap: 20 },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brandTitle: { flex: 1, fontSize: 19, fontWeight: '800', color: colors.onDark },
   intro: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   heroIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: 'rgba(20,184,166,0.18)', alignItems: 'center', justifyContent: 'center' },
   eyebrow: { color: palette.brand300, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
@@ -248,6 +272,9 @@ const s = StyleSheet.create({
   periodButton: { flex: 1, minHeight: 37, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
   periodButtonSelected: { backgroundColor: colors.card },
   periodText: { color: colors.onDarkMuted, fontSize: 12.5, fontWeight: '600' },
+  periodIcon: { width: 42, minHeight: 37, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
+  compareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  compareLabel: { color: colors.muted, fontSize: 12.5, fontWeight: '600' },
   periodTextSelected: { color: colors.brandText, fontWeight: '800' },
   body: { paddingHorizontal: 16, paddingTop: 18, gap: 13 },
   modeSwitch: { flexDirection: 'row', backgroundColor: colors.subtle, borderRadius: 14, padding: 4, gap: 4 },

@@ -26,6 +26,9 @@ const DEPT_COLUMNS: ScoreColumn[] = [
   { key: 'surgeries', figure: 'surgeries', label: 'Surgeries', unit: 'count' },
   { key: 'billed', figure: 'billed', label: 'Net revenue', unit: 'money' },
   { key: 'averageStay', figure: 'averageStay', label: 'Avg stay', unit: 'days', upIsGood: false },
+  // Beds have no department, so department occupancy is counted as occupied bed-days
+  // by the admitting doctor's department (midnight census), not as a percentage.
+  { key: 'bedDays', figure: 'bedDays', label: 'Bed-days', unit: 'count' },
 ];
 const DOC_COLUMNS: ScoreColumn[] = [
   { key: 'opd', figure: 'opd', label: 'OPD consults', unit: 'count' },
@@ -34,7 +37,20 @@ const DOC_COLUMNS: ScoreColumn[] = [
   { key: 'billed', figure: 'billed', label: 'Revenue', unit: 'money' },
 ];
 
-export function Scorecard({ period, offset, onRange }: { period: PeriodType; offset: number; onRange?: (r: { period: PeriodType; offset: number; from: string; periodTo: string }) => void }) {
+export function Scorecard({
+  period,
+  offset,
+  custom = null,
+  compare = 'previous',
+  onRange,
+}: {
+  period: PeriodType;
+  offset: number;
+  /** Custom dates (inclusive); replace period and offset when set. */
+  custom?: { from: string; to: string } | null;
+  compare?: 'previous' | 'last_year';
+  onRange?: (r: { period: PeriodType; offset: number; from: string; periodTo: string }) => void;
+}) {
   const { backend } = useSession();
   const ins = useInsights();
   const { branchId, canSee } = ins;
@@ -65,7 +81,7 @@ export function Scorecard({ period, offset, onRange }: { period: PeriodType; off
   const columns = useMemo(() => (entity === 'departments' ? DEPT_COLUMNS : DOC_COLUMNS).filter((c) => c.unit !== 'money' || money), [entity, money]);
   const effectiveSort = columns.some((c) => c.key === sortKey) || sortKey === 'name' ? sortKey : columns[0].key;
 
-  const requestKey = JSON.stringify([entity, branchId, period, offset, entity === 'doctors' ? dept : null, columns.map((c) => c.key), retry]);
+  const requestKey = JSON.stringify([entity, branchId, period, offset, custom, compare, entity === 'doctors' ? dept : null, columns.map((c) => c.key), retry]);
   useEffect(() => {
     if (entity === 'doctors' && options === null) return; // money column depends on access
     const id = ++seq.current;
@@ -73,7 +89,7 @@ export function Scorecard({ period, offset, onRange }: { period: PeriodType; off
     Promise.all(
       columns.map((c) =>
         backend
-          .getFigure({ figure: c.figure, branchId, departmentId: entity === 'doctors' ? dept : null, period, offset, compare: 'previous', groupBy })
+          .getFigure({ figure: c.figure, branchId, departmentId: entity === 'doctors' ? dept : null, ...(custom ? { from: custom.from, to: custom.to } : { period, offset }), compare, groupBy })
           .then((f) => [c.key, f] as const)
           .catch(() => [c.key, null] as const),
       ),
@@ -81,7 +97,7 @@ export function Scorecard({ period, offset, onRange }: { period: PeriodType; off
       if (id !== seq.current) return;
       const figures = Object.fromEntries(pairs) as Record<string, Figure | null>;
       const any = pairs.find(([, f]) => f !== null)?.[1];
-      if (any) onRange?.({ period, offset, from: any.from, periodTo: any.periodTo });
+      if (any && !custom) onRange?.({ period, offset, from: any.from, periodTo: any.periodTo });
       const failed = pairs.every(([, f]) => f === null);
       setData({ key: requestKey, figures, error: failed ? 'Could not load the scorecard.' : null });
     });
@@ -101,7 +117,7 @@ export function Scorecard({ period, offset, onRange }: { period: PeriodType; off
 
   const openTrend = (row: ScoreRow) => {
     const col = columns.find((c) => c.key === effectiveSort) ?? columns[0];
-    const params: Record<string, string> = { key: col.figure, period };
+    const params: Record<string, string> = custom ? { key: col.figure, from: custom.from, to: custom.to, compare } : { key: col.figure, period, offset: String(offset), compare };
     if (entity === 'departments') {
       if (!row.id) return;
       params.dept = row.id;
@@ -174,9 +190,9 @@ export function Scorecard({ period, offset, onRange }: { period: PeriodType; off
 
       {current && !current.error ? (
         <Text style={st.foot}>
-          {`Each figure against the previous ${period}. Tap a row to see its trend.`}
+          {`Each figure against ${compare === 'last_year' ? 'the same dates last year' : custom ? 'the same number of days before' : `the previous ${period}`}. Tap a row to see its trend.`}
           {missing.length ? ` ${missing.join(', ')} could not be loaded.` : ''}
-          {entity === 'departments' ? ' Occupancy is not split by department: beds belong to wards (see Beds).' : ''}
+          {entity === 'departments' ? " Bed-days are beds in use at each midnight, counted by the admitting doctor's department (beds belong to wards, so there is no department occupancy %)." : ''}
           {entity === 'doctors' && canSee('billed') && !money ? ' Revenue by doctor needs doctor-wise finance access.' : ''}
           {entity === 'doctors' && money ? ' Doctor fees payable are not recorded in Medvel, so they are not shown.' : ''}
         </Text>
