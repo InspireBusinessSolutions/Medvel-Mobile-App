@@ -1663,6 +1663,32 @@ test('branch picker: every figure switches to the chosen branch', async () => {
   expect(await screen.findByLabelText('Branch: City branch. Change branch')).toBeTruthy();
 });
 
+test('MA-BR-02: compare branches for day, week, month, quarter and year', async () => {
+  await launch();
+  await createPinAndReachLogin();
+  await signInNewDevice();
+  await fireEvent.press(await screen.findByLabelText('Compare branches'));
+
+  expect(await screen.findByRole('header', { name: 'Compare branches' })).toBeTruthy();
+  expect(await screen.findByText('Main branch')).toBeTruthy();
+  expect(screen.getByText('City branch')).toBeTruthy();
+
+  for (const [label, period] of [
+    ['Day', 'day'],
+    ['Week', 'week'],
+    ['Month', 'month'],
+    ['Quarter', 'quarter'],
+    ['Year', 'year'],
+  ] as const) {
+    if (period !== 'day') await fireEvent.press(screen.getByRole('tab', { name: label }));
+    await waitFor(() => {
+      const queries = metricCalls('billed').map((call) => call.query);
+      expect(queries.some((q) => q?.branchId === 'b1' && q.period === period && q.offset === '0')).toBe(true);
+      expect(queries.some((q) => q?.branchId === 'b2' && q.period === period && q.offset === '0')).toBe(true);
+    });
+  }
+});
+
 test('notifications: alerts and summaries listed, opened on their figure and day, marked read', async () => {
   await launch();
   await createPinAndReachLogin();

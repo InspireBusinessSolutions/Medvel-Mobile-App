@@ -8,6 +8,7 @@ import { CalendarRange } from '@/components/insights/CalendarRange';
 import { CompareSwitch } from '@/components/insights/reportUi';
 import { Scorecard } from '@/components/insights/Scorecard';
 import { AppHeader, BottomSheet, Card, ChangeChip, Loading, Notice, TabBar } from '@/components/insights/ui';
+import { HOSPITAL_TIME_ZONE } from '@/config';
 import { formatInr } from '@/lib/format';
 import { useInsights } from '@/insights/InsightsProvider';
 import { periodLabel, periodWords, todayIn } from '@/insights/periods';
@@ -49,7 +50,7 @@ export default function LeaderboardScreen() {
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
   const [compare, setCompare] = useState<'previous' | 'last_year'>('previous');
   const [dateSheet, setDateSheet] = useState(false);
-  const deviceToday = useMemo(() => todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'), []);
+  const deviceToday = useMemo(() => todayIn(HOSPITAL_TIME_ZONE), []);
   const [reload, setReload] = useState(0);
   const sequence = useRef(0);
 

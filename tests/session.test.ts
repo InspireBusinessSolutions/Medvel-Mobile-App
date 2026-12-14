@@ -7,7 +7,7 @@ import { fromPreferencesPatch, toAlertRules, toAppAlert, toBillsBehind, toFigure
 import { mapLoginError, mapRefreshError, mapTotpError, readJwtExpiry, toSessionGrant } from '../src/backend/medvel/mappers';
 import { AuthError, type SessionGrant } from '../src/backend/types';
 import { formatInr, istDateKey, istDayLabel, istTimeLabel } from '../src/lib/format';
-import { addDays, changeOf, compareLabel, formatValue, periodLabel, time12 } from '../src/insights/periods';
+import { addDays, changeOf, compareLabel, formatValue, periodLabel, time12, todayIn } from '../src/insights/periods';
 import { groupSecret, loginErrorMessage } from '../src/session/loginErrors';
 import { createTokenManager } from '../src/session/tokenManager';
 import { insecureApiUrlProblem, parseHiddenMetrics } from '../src/config';
@@ -741,5 +741,10 @@ describe('sign-in messages and formatting', () => {
     assert.equal(istDateKey(lateUtc), '2026-12-10');
     assert.equal(istDayLabel(lateUtc), 'Thu 10 Dec');
     assert.equal(istTimeLabel(lateUtc), '00:30');
+  });
+  test('hospital business date follows the configured timezone', () => {
+    assert.equal(todayIn('Asia/Kolkata', new Date('2026-12-09T18:29:59Z')), '2026-12-09');
+    assert.equal(todayIn('Asia/Kolkata', new Date('2026-12-09T18:30:00Z')), '2026-12-10');
+    assert.equal(todayIn('America/New_York', new Date('2026-12-10T04:30:00Z')), '2026-12-09');
   });
 });

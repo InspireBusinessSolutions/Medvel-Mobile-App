@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { AppAlert } from '@/backend/types';
 import { BackButton, Notice } from '@/components/insights/ui';
+import { HOSPITAL_TIME_ZONE } from '@/config';
 import { alertIcon } from '@/insights/alertIcons';
 import { openAlert } from '@/insights/openAlert';
 import { useInsights } from '@/insights/InsightsProvider';
@@ -51,7 +52,7 @@ export default function NotificationsScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const today = useMemo(() => todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'), []);
+  const today = useMemo(() => todayIn(HOSPITAL_TIME_ZONE), []);
 
   const load = useCallback(async () => {
     const got = await refreshAlerts();
