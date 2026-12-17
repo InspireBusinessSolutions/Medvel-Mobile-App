@@ -68,7 +68,7 @@ export function TargetsTile({ branchId, reloadKey }: { branchId: string | null; 
           <Skeleton variant="tile" label="Loading targets" />
         )
       ) : !shown.length ? (
-        <Text style={st.note}>No target is set for this month. The hospital sets them in Medvel (Finance › Targets).</Text>
+        <Text style={st.note}>No target is set for this month. The hospital sets them in MedVel (Finance › Targets).</Text>
       ) : (
         shown.map((s) => {
           const o = s.overall!;

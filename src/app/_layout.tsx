@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { connectivity } from '@/api/connectivity';
+import { AskButton } from '@/components/AskButton';
 import { LockScreen } from '@/components/LockScreen';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PrivacyCover } from '@/components/PrivacyCover';
@@ -18,8 +19,12 @@ import { InsightsProvider } from '@/insights/InsightsProvider';
 import { SecurityProvider, useSecurity } from '@/security/SecurityProvider';
 import { applyScreenshotDecision, decideScreenshots, loadPersonalChoice, loadSavedPolicy, savePolicy, screenshotState } from '@/security/screenshotPolicy';
 import { SessionProvider, useSession } from '@/session/SessionProvider';
+import { http } from '@/session/runtime';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+/** A tiny request that needs no sign-in: any answer proves the server can be reached again. */
+const pingServer = () => http.request('/health', { auth: false, timeoutMs: 5000 });
 
 export default function RootLayout() {
   return (
@@ -169,7 +174,7 @@ function Gate() {
 
   return (
     <View style={styles.root}>
-      {showOffline ? <OfflineBanner serverName={backend.displayName} onRetry={() => backend.refreshNow()} /> : null}
+      {showOffline ? <OfflineBanner serverName={backend.displayName} onRetry={() => backend.refreshNow()} onPing={pingServer} /> : null}
       <View style={styles.root} accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
         <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
           <Stack.Protected guard={signedIn}>
@@ -195,11 +200,13 @@ function Gate() {
             <Stack.Screen name="dues-ageing" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="targets" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="home-layout" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="ask" options={{ animation: 'slide_from_bottom' }} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="login" />
           </Stack.Protected>
         </Stack>
+        {signedIn && !covered ? <AskButton /> : null}
       </View>
       {overlay ? <View style={StyleSheet.absoluteFill}>{overlay}</View> : null}
       <PushAlertsBridge ready={signedIn && !covered} />

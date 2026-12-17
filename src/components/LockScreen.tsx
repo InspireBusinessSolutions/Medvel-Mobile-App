@@ -84,7 +84,7 @@ function CreatePin() {
         title={step === 'enter' ? 'Create an app PIN' : 'Confirm your PIN'}
         subtitle={
           step === 'enter'
-            ? 'Choose six digits. You will use this PIN, or your fingerprint or face, to open Medvel.'
+            ? 'Choose six digits. You will use this PIN, or your fingerprint or face, to open MedVel.'
             : 'Enter the same six digits again.'
         }
       />
@@ -171,7 +171,7 @@ function Unlock() {
   const forgot = () => {
     Alert.alert(
       'Forgot your PIN?',
-      'You will be signed out and need your Medvel username and password to sign in again. Then you can create a new PIN.',
+      'You will be signed out and need your MedVel username and password to sign in again. Then you can create a new PIN.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Sign out and reset', style: 'destructive', onPress: () => void resetEverything() },
@@ -185,7 +185,7 @@ function Unlock() {
 
   return (
     <View style={styles.body}>
-      <Header title="Unlock Medvel" subtitle={biometric.available ? `Use ${biometric.label} or your app PIN.` : 'Enter your six-digit app PIN.'} />
+      <Header title="Unlock MedVel" subtitle={biometric.available ? `Use ${biometric.label} or your app PIN.` : 'Enter your six-digit app PIN.'} />
       <Text style={[styles.message, !message && cooldown <= 0 && styles.messageHidden]} accessibilityLiveRegion="polite">
         {cooldown > 0
           ? `Too many wrong PINs. Try again in ${seconds} s. ${attemptsLeftBeforeWipe(attempts)} more wrong PINs will sign you out.`

@@ -475,6 +475,8 @@ export interface AuditEntry {
   branchName: string | null;
   /** For a PDF share: the screen shared. */
   screen: string | null;
+  /** For a plain-language question: the question asked (older servers leave it out). */
+  question?: string | null;
   deviceId: string | null;
   platform: string | null;
   appVersion: string | null;
@@ -793,6 +795,34 @@ export class AuthError extends Error {
   }
 }
 
+/** A question asked in plain language, and the answer worked out from the user's own figures and access. */
+export interface AskAnswer {
+  question: string;
+  /** How the question was read: by the AI (question text only, no figures sent) or by keywords. */
+  readBy: 'ai' | 'keywords';
+  kind: 'figure' | 'topDues' | 'unknown';
+  understood: {
+    figure: FigureKey | null;
+    period: PeriodType | null;
+    offset: number | null;
+    from: string | null;
+    to: string | null;
+    compare: 'previous' | 'last_year';
+    by: 'department' | 'doctor' | 'breakdown' | 'trend' | null;
+    sort: 'highest' | 'lowest' | 'biggestFall' | 'biggestRise' | null;
+    top: number | null;
+    branch: { id: string; name: string } | null;
+    department: { id: string; name: string } | null;
+    doctor: { id: string; name: string } | null;
+  };
+  /** How the question was answered, e.g. a name that was not found. */
+  notes: string[];
+  /** Why the figure is not shown (outside the user's access). */
+  refused: string | null;
+  figure: Figure | null;
+  dues: OpenDue[] | null;
+}
+
 export interface BackendCapabilities {
   /** Authenticated users can list and sign out their own devices. */
   deviceList: boolean;
@@ -880,6 +910,8 @@ export interface Backend {
   /** Records a shared PDF in the audit log; sharing must not go ahead if this fails. */
   recordShare(record: ShareRecord): Promise<void>;
   getFilterOptions(branchId: string | null): Promise<FilterOptions>;
+  /** Answers a plain-language question about the figures (within the user's access). */
+  ask(question: string, branchId: string | null): Promise<AskAnswer>;
 
   getTargets(branchId: string | null): Promise<Targets>;
   /** Pull-to-refresh: ask the server to bring today's figures up to date now. Older servers: a no-op. */

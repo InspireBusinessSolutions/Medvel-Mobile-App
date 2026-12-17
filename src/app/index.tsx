@@ -19,8 +19,8 @@ import { isShown, useHomeLayout } from '@/insights/homeLayout';
 import { useWide, wideBody } from '@/insights/useWide';
 import { useInsights } from '@/insights/InsightsProvider';
 import { usePeriodicRefresh } from '@/insights/usePeriodicRefresh';
-import { changeOf, dayLabel, formatValue, weekdayName } from '@/insights/periods';
-import { formatInr, greetingFor } from '@/lib/format';
+import { addDays, changeOf, dayLabel, formatValue, weekdayName } from '@/insights/periods';
+import { formatInr, greetingFor, greetingName } from '@/lib/format';
 import { hospitalTimeZone } from '@/insights/hospitalTime';
 import { useSession } from '@/session/SessionProvider';
 import { colors, palette } from '@/theme';
@@ -144,7 +144,8 @@ export default function HomeScreen() {
   const lastWeekday = today ? weekdayName(today).slice(0, 3) : '';
   const vsText = `vs last ${lastWeekday}${home?.upTo ? ', same time' : ''}`;
   const alerts = ins.alerts.length || !data ? ins.alerts : data.alerts;
-  const attention = today ? alerts.filter((a) => a.businessDate === today && a.kind !== 'summary').sort((a, b) => Number(a.read) - Number(b.read) || b.createdAt.localeCompare(a.createdAt)) : [];
+  // Today's alerts, plus unread ones from the last week until someone opens them.
+  const attention = today ? alerts.filter((a) => a.kind !== 'summary' && (a.businessDate === today || (!a.read && a.businessDate >= addDays(today, -7)))).sort((a, b) => Number(a.read) - Number(b.read) || b.createdAt.localeCompare(a.createdAt)) : [];
   const hasNew = attention.some((a) => !a.read);
   // Only shown when there is something to look at today.
   const showAttention = backend.capabilities.alerts && !!data && attention.length > 0;
@@ -169,7 +170,10 @@ export default function HomeScreen() {
             </View>
           </View>
           <View>
-            <Text style={st.sub}>{greetingFor(new Date(), hospitalTimeZone())}</Text>
+            <Text style={st.sub}>
+              {greetingFor(new Date(), hospitalTimeZone())}
+              {greetingName(user?.name) ? `, ${greetingName(user?.name)}` : ''}
+            </Text>
             <Text style={st.h1}>Today{today ? `, ${dayLabel(today)}` : ''}</Text>
             <Text style={st.sub}>
               {offline && shown
@@ -204,7 +208,7 @@ export default function HomeScreen() {
         <View style={[st.body, wide && wideBody, showAttention ? { marginTop: -46 } : null]}>
           {showAttention ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.attnRow} style={{ marginHorizontal: -16 }}>
-              {attention.map((a) => <AttentionCard key={a.id} alert={a} />)}
+              {attention.map((a) => <AttentionCard key={a.id} alert={a} today={today} />)}
             </ScrollView>
           ) : null}
 
@@ -325,7 +329,8 @@ const ATTN = {
   target: { color: palette.brand700, label: 'TARGET' },
 } as const;
 
-function AttentionCard({ alert }: { alert: AppAlert }) {
+function AttentionCard({ alert, today }: { alert: AppAlert; today: string | null }) {
+  const day = !today || alert.businessDate === today ? '' : alert.businessDate === addDays(today, -1) ? 'Yesterday ' : `${weekdayName(alert.businessDate).slice(0, 3)} `;
   const { markRead } = useInsights();
   const k = ATTN[alert.urgent ? 'urgent' : alert.kind === 'target' ? 'target' : 'alert'];
   const go = () => {
@@ -341,7 +346,7 @@ function AttentionCard({ alert }: { alert: AppAlert }) {
         </View>
         <View style={[st.row, { gap: 6 }]}>
           {!alert.read ? <View style={st.dot} /> : null}
-          <Text style={st.attnTime}>{timeOf(alert.createdAt)}</Text>
+          <Text style={st.attnTime}>{day}{timeOf(alert.createdAt)}</Text>
         </View>
       </View>
       <Text style={st.attnTitle} numberOfLines={2}>

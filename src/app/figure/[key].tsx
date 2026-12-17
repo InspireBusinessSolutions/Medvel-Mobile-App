@@ -12,7 +12,7 @@ import { BackButton, BottomSheet, Loading, BranchPill, BranchSheet, Card, CardLa
 import { FIGURES, isFigureKey, keyLabel, shiftLabel } from '@/insights/catalogue';
 import { useInsights } from '@/insights/InsightsProvider';
 import { usePeriodicRefresh } from '@/insights/usePeriodicRefresh';
-import { addDays, compareLabel, daysBetween, formatValue, partialNote, periodLabel, periodWords, todayIn } from '@/insights/periods';
+import { addDays, compareLabel, daysBetween, formatValue, partialNote, periodLabel, periodWords, todayIn, weekdayName } from '@/insights/periods';
 import { hospitalTimeZone } from '@/insights/hospitalTime';
 import { onPace, paceWords } from '@/insights/targetPace';
 import { useSharePdf } from '@/insights/sharePdf';
@@ -234,7 +234,7 @@ export default function FigureScreen() {
   const onShare = () => {
     if (!fig) return;
     const filters = [deptName, docId ? doc?.name : null].filter(Boolean).join(' · ');
-    void sharer.share(`figure:${key}`, info.title, filters ? `${label} · ${filters}` : label, fig.from, fig.to, figurePdf(fig, extras, { title: info.totalLabel, compareText: compareLabel(compare, custom ? null : period, offset, fig.from, !!fig.upTo), note: fig.upTo ? partialNote(custom ? null : period, compare, fig.from, fig.to, fig.upTo) : undefined, doctorLabel: info.doctorLabel, byDoctor: !!deptId && !docId }));
+    void sharer.share(`figure:${key}`, info.title, filters ? `${label} · ${filters}` : label, fig.from, fig.to, figurePdf(fig, extras, { title: info.totalLabel, compareText: compareLabel(compare, custom ? null : period, offset, fig.from, !!fig.upTo, fig.to), note: fig.upTo ? partialNote(custom ? null : period, compare, fig.from, fig.to, fig.upTo) : undefined, doctorLabel: info.doctorLabel, byDoctor: !!deptId && !docId }));
   };
 
   return (
@@ -354,7 +354,7 @@ export default function FigureScreen() {
                       {formatValue(fig.unit, fig.total)}
                     </Text>
                     <View style={st.cmpRow}>
-                      <ChangeChip unit={fig.unit} cur={fig.total} prev={fig.compareTotal} upIsGood={info.upIsGood} variant="plain" suffix={compareLabel(compare, custom ? null : period, offset, fig.from, !!fig.upTo)} />
+                      <ChangeChip unit={fig.unit} cur={fig.total} prev={fig.compareTotal} upIsGood={info.upIsGood} variant="plain" suffix={compareLabel(compare, custom ? null : period, offset, fig.from, !!fig.upTo, fig.to)} />
                       <View style={st.cmp} accessibilityRole="radiogroup" accessibilityLabel="Compare with">
                         {(['previous', 'last_year'] as const).map((c) => (
                           <Pressable key={c} onPress={() => setCompare(c)} accessibilityRole="radio" accessibilityState={{ checked: compare === c }} style={[st.cmpBtn, compare === c && st.cmpOn]}>
@@ -392,7 +392,7 @@ export default function FigureScreen() {
                         series={fig.series}
                         compareSeries={fig.compareSeries}
                         title={custom ? 'These dates' : period === 'day' ? (offset === 0 ? 'Today' : 'This day') : `This ${period}`}
-                        compareName={compare === 'last_year' ? 'Same period last year' : custom ? 'Days before' : period === 'day' ? 'Day before' : `Previous ${period}`}
+                        compareName={compare === 'last_year' ? 'Same period last year' : period === 'day' || (custom && fig.from === fig.to) ? `Last ${weekdayName(fig.from)}` : custom ? 'Days before' : `Previous ${period}`}
                       />
                     </Card>
                   ) : null}

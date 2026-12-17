@@ -8,7 +8,7 @@ import { ApiError } from '@/api/client';
 import type { DailySummary, DailySummaryFigure } from '@/backend/types';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { FIGURES } from '@/insights/catalogue';
-import { dayLabel, formatValue } from '@/insights/periods';
+import { dayLabel, formatValue, weekdayName } from '@/insights/periods';
 import { useWide } from '@/insights/useWide';
 import { ChangeChip, Notice, type IconName } from '@/components/insights/ui';
 import { Skeleton } from '@/components/insights/Skeleton';
@@ -142,7 +142,7 @@ function Tile({ f, date, wide }: { f: DailySummaryFigure; date: string; wide: bo
         {value}
       </Text>
       {sub ? <Text style={st.sub}>{sub}</Text> : null}
-      <ChangeChip unit={f.unit} cur={f.value} prev={f.compare} upIsGood={info.upIsGood} suffix="vs day before" />
+      <ChangeChip unit={f.unit} cur={f.value} prev={f.compare} upIsGood={info.upIsGood} suffix={`vs last ${weekdayName(date).slice(0, 3)}`} />
     </Pressable>
   );
 }

@@ -10,6 +10,7 @@
  * Money arrives in paise and leaves here in rupees.
  */
 import type {
+  AskAnswer,
   AlertDetails,
   BranchCompare,
   BranchCompareCell,
@@ -858,3 +859,41 @@ export const toMonthTargets = (d: MedvelMonthTargetsDto): MonthTargets => ({
     departments: (v.departments ?? []).map((x) => ({ departmentId: x.departmentId, ...countLine(x) })),
   })),
 });
+
+export interface MedvelAskDto {
+  question: string;
+  readBy: 'ai' | 'keywords';
+  kind: 'figure' | 'topDues' | 'unknown';
+  understood: Omit<AskAnswer['understood'], 'figure'> & { metric: string | null };
+  notes?: string[];
+  refused?: string | null;
+  figure?: MedvelMetricResultDto | null;
+  dues?: MedvelOpenDueDto[] | null;
+}
+
+export function toAskAnswer(d: MedvelAskDto): AskAnswer {
+  const u = d.understood;
+  return {
+    question: d.question,
+    readBy: d.readBy === 'ai' ? 'ai' : 'keywords',
+    kind: d.kind,
+    understood: {
+      figure: isFigure(u.metric) ? u.metric : null,
+      period: u.period ?? null,
+      offset: u.offset ?? null,
+      from: u.from ?? null,
+      to: u.to ?? null,
+      compare: u.compare === 'last_year' ? 'last_year' : 'previous',
+      by: u.by ?? null,
+      sort: u.sort ?? null,
+      top: u.top ?? null,
+      branch: u.branch ?? null,
+      department: u.department ?? null,
+      doctor: u.doctor ?? null,
+    },
+    notes: d.notes ?? [],
+    refused: d.refused ?? null,
+    figure: d.figure && isFigure(d.figure.metric) ? toFigure(d.figure) : null,
+    dues: d.dues ? d.dues.map(toOpenDue) : null,
+  };
+}

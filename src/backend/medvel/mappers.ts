@@ -87,7 +87,7 @@ export function toSessionGrant(res: MedvelMobileAuthResponse, now: number): Sess
 
 /** Maps a failed POST /auth/login to the app's normalised sign-in errors. */
 const MEDVEL_NO_ACCESS =
-  'Your account does not have access to the Medvel management app. Ask your hospital administrator to give you management access.';
+  'Your account does not have access to the MedVel management app. Ask your hospital administrator to give you management access.';
 
 export function mapLoginError(e: unknown): unknown {
   if (!(e instanceof ApiError)) return e;

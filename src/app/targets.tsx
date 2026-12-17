@@ -55,7 +55,7 @@ function Body({ d, f }: { d: MonthTargets; f: FrameState }) {
         <Card>
           <CardLabel>Billed this month</CardLabel>
           <Text style={st.big}>{formatInr(d.actual)}</Text>
-          <Text style={rs.note}>Targets are set by the hospital in Medvel (Finance › Targets).</Text>
+          <Text style={rs.note}>Targets are set by the hospital in MedVel (Finance › Targets).</Text>
         </Card>
       </View>
     );
@@ -87,7 +87,7 @@ function Body({ d, f }: { d: MonthTargets; f: FrameState }) {
           </Cell>
         );
       })}
-      <Text style={[rs.note, { width: '100%' }]}>Only lines with a target are listed. Targets are set by the hospital in Medvel.</Text>
+      <Text style={[rs.note, { width: '100%' }]}>Only lines with a target are listed. Targets are set by the hospital in MedVel.</Text>
     </>
   );
 }

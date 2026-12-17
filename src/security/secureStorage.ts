@@ -18,6 +18,8 @@ export const KEYS = {
   lastOrganization: 'medvel.session.lastTenantSlug',
   deviceId: 'medvel.device.id',
   cacheKey: 'medvel.cache.key',
+  /** Key for the saved Ask chat (separate, so clearing saved figures keeps the chat). */
+  askKey: 'medvel.ask.key',
   pinRecord: 'medvel.pin.record',
   pinAttempts: 'medvel.pin.attempts',
   /** The hospital's last known screenshot setting, so it also applies offline. */

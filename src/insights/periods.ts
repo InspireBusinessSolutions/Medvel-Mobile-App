@@ -93,13 +93,12 @@ export function bucketTitle(key: string, granularity: Granularity): string {
   return dayLabel(key);
 }
 
-/** "vs yesterday, same time", "vs Nov", "vs same period last year", "vs last Wednesday". */
-export function compareLabel(compare: CompareMode, period: PeriodType | null, offset: number, from: string, sameTime: boolean): string {
-  if (compare === 'last_year') return period === 'day' ? 'vs same day last year' : 'vs same period last year';
-  if (compare === 'last_week') return `vs last ${weekdayName(from)}${sameTime ? ', same time' : ''}`;
+/** "vs last Wednesday, same time", "vs Nov", "vs same period last year". A single day is always compared with the same weekday a week earlier. */
+export function compareLabel(compare: CompareMode, period: PeriodType | null, _offset: number, from: string, sameTime: boolean, to?: string): string {
+  const oneDay = period === 'day' || (period === null && to === from);
+  if (compare === 'last_year') return oneDay ? 'vs same day last year' : 'vs same period last year';
+  if (compare === 'last_week' || oneDay) return `vs last ${weekdayName(from)}${sameTime ? ', same time' : ''}`;
   switch (period) {
-    case 'day':
-      return offset === 0 ? `vs yesterday${sameTime ? ', same time' : ''}` : 'vs the day before';
     case 'week':
       return 'vs previous week';
     case 'month':
@@ -116,7 +115,7 @@ export function compareLabel(compare: CompareMode, period: PeriodType | null, of
 /** The note under a total that runs up to the last refresh. */
 export function partialNote(period: PeriodType | null, compare: CompareMode, from: string, to: string, upTo: string): string {
   if (period === 'day' || from === to) {
-    const other = compare === 'last_year' ? 'the same day last year' : compare === 'last_week' ? `last ${weekdayName(from)}` : 'yesterday';
+    const other = compare === 'last_year' ? 'the same day last year' : `last ${weekdayName(from)}`;
     return `Today up to ${upTo}, compared with ${other} up to the same time.`;
   }
   return `${dateLabel(from)} to ${dateLabel(to)} ${upTo} so far, compared with the same days and time.`;

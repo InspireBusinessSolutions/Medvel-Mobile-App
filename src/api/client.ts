@@ -139,7 +139,10 @@ export function createApiClient(opts: ApiClientOptions) {
         signal: controller.signal,
       });
     } catch {
-      opts.onReachability?.(false);
+      // No answer at all counts against the connection. A slow request given its own longer
+      // time limit (AI answers, a full refresh) that runs out does not: the server is there,
+      // just busy, and the app must not say "no internet" for that.
+      if (!(timedOut && ro.timeoutMs !== undefined)) opts.onReachability?.(false);
       throw timedOut ? new ApiError('timeout', messages.timeout) : new ApiError('network', messages.network);
     } finally {
       clearTimeout(timer);

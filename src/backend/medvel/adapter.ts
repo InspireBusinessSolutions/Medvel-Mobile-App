@@ -48,6 +48,7 @@ import {
   toFilterOptions,
   toHomeFigures,
   toOpenDue,
+  toAskAnswer,
   toPreferences,
   toAlertRule,
   toAlertRules,
@@ -82,6 +83,7 @@ import {
   type MedvelHomeDto,
   type MedvelMetricResultDto,
   type MedvelOpenDueDto,
+  type MedvelAskDto,
   type MedvelPreferencesDto,
 } from './insights';
 import { mapLoginError, mapRefreshError, mapTotpError, medvelRoleLabel, toAppUser, toDeviceSession, toSessionGrant } from './mappers';
@@ -132,7 +134,7 @@ export function createMedvelBackend({
 
   return {
     id: 'medvel',
-    displayName: 'Medvel',
+    displayName: 'MedVel',
     organizationLabel: 'Hospital code',
     capabilities: {
       deviceList: true,
@@ -286,6 +288,12 @@ export function createMedvelBackend({
       const rows = await http.request<MedvelOpenDueDto[]>('/management/insights/open-dues', { query });
       return rows.map(toOpenDue);
     },
+    async ask(question, branchId) {
+      const body: { question: string; branchId?: string } = { question };
+      if (branchId) body.branchId = branchId;
+      // The AI reads the question first: allow longer than an ordinary request.
+      return toAskAnswer(await http.request<MedvelAskDto>('/management/insights/ask', { method: 'POST', body, timeoutMs: 45_000 }));
+    },
     async getTheatre(q) {
       return toTheatreReport(await http.request<MedvelTheatreDto>('/management/insights/theatre', { query: servicesQuery(q) }));
     },
@@ -316,7 +324,7 @@ export function createMedvelBackend({
     },
     async refreshNow() {
       try {
-        await http.request('/management/insights/refresh', { method: 'POST' });
+        await http.request('/management/insights/refresh', { method: 'POST', timeoutMs: 60_000 });
       } catch (e) {
         // An API without the route (404) or a refresh already running elsewhere: the next read still works.
         if (e instanceof ApiError && (e.kind === 'not_found' || e.kind === 'rate_limited')) return;

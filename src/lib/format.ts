@@ -49,6 +49,14 @@ export function timeLabelIn(now: Date, timeZone: string): string {
   return `${pad(c.h)}:${pad(c.min)}`;
 }
 
+/** The name to greet someone by: the first name, or the title with it ("Dr. Arvind"). */
+export function greetingName(fullName: string | null | undefined): string {
+  const words = (fullName ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const title = /^(dr|mr|mrs|ms|miss|prof)\.?$/i.test(words[0]);
+  return title && words.length > 1 ? `${words[0]} ${words[1]}` : words[0];
+}
+
 export function greetingFor(now: Date, timeZone: string): string {
   const h = clockIn(now, timeZone).h;
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';

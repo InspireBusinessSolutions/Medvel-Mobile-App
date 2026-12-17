@@ -196,7 +196,7 @@ export function Scorecard({
           {missing.length ? ` ${missing.join(', ')} could not be loaded.` : ''}
           {entity === 'departments' ? " Bed-days are beds in use at each midnight, counted by the admitting doctor's department. Occupancy is the department's share of the beds in service, so the departments add up to the whole." : ''}
           {entity === 'doctors' && canSee('billed') && !money ? ' Revenue by doctor needs doctor-wise finance access.' : ''}
-          {entity === 'doctors' && money ? ' Doctor fees payable are not recorded in Medvel, so they are not shown.' : ''}
+          {entity === 'doctors' && money ? ' Doctor fees payable are not recorded in MedVel, so they are not shown.' : ''}
         </Text>
       ) : null}
 

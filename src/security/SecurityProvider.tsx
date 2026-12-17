@@ -209,7 +209,7 @@ export function SecurityProvider({ children }: { children: ReactNode }) {
     if (!bio.available) return 'unavailable';
     try {
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Unlock Medvel',
+        promptMessage: 'Unlock MedVel',
         cancelLabel: 'Use PIN',
         disableDeviceFallback: true, // fall back to the app PIN, not the device passcode
         fallbackLabel: '',

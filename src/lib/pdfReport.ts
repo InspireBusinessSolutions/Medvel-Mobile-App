@@ -59,6 +59,6 @@ th{font-size:11px;color:#475569}
 <h1>${escapeHtml(r.title)}</h1>
 <div class="meta">${escapeHtml(r.hospital)} · ${escapeHtml(r.branch)}<br/>${escapeHtml(r.period)}<br/>Figures as of ${escapeHtml(r.asOf)}</div>
 ${r.sections.map(section).join('\n')}
-<div class="foot">Confidential management report. Shared by ${escapeHtml(r.sharedBy)} from the Medvel management app on ${escapeHtml(r.asOf)}. The share was recorded.</div>
+<div class="foot">Confidential management report. Shared by ${escapeHtml(r.sharedBy)} from the MedVel management app on ${escapeHtml(r.asOf)}. The share was recorded.</div>
 </body></html>`;
 }

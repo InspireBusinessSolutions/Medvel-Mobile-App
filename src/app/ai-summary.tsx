@@ -13,6 +13,7 @@ import { useSession } from '@/session/SessionProvider';
 import { colors, palette } from '@/theme';
 
 const PERIODS: { key: PeriodType; label: string }[] = [
+  { key: 'day', label: 'Today' },
   { key: 'week', label: 'Weekly' },
   { key: 'month', label: 'Monthly' },
   { key: 'quarter', label: 'Quarterly' },
@@ -71,7 +72,7 @@ export default function AiSummaryScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 style={[styles.periodButton, selected && styles.periodSelected]}>
-                <Text style={[styles.periodText, selected && styles.periodTextSelected]}>{item.label}</Text>
+                <Text style={[styles.periodText, selected && styles.periodTextSelected]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
               </Pressable>
             );
           })}

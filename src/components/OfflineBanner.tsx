@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '@/theme';
@@ -11,9 +11,28 @@ import { colors } from '@/theme';
  * under it. Figures on screen stay as last loaded; they reload by themselves
  * when the connection comes back, or on Retry.
  */
-export function OfflineBanner({ serverName, onRetry }: { serverName: string; onRetry: () => Promise<unknown> }) {
+export function OfflineBanner({ serverName, onRetry, onPing }: { serverName: string; onRetry: () => Promise<unknown>; onPing: () => Promise<unknown> }) {
   const insets = useSafeAreaInsets();
   const [trying, setTrying] = useState(false);
+  // Check again by itself while shown (every few seconds, and when the app comes back to the
+  // front), so the banner goes away soon after the internet returns, without tapping Retry.
+  // The check is a tiny ping, never a full refresh: any answer clears the banner, and the
+  // screens then reload by themselves.
+  const pingRef = useRef(onPing);
+  useEffect(() => {
+    pingRef.current = onPing;
+  }, [onPing]);
+  useEffect(() => {
+    let busy = false;
+    const check = () => {
+      if (busy || AppState.currentState !== 'active') return;
+      busy = true;
+      pingRef.current().catch(() => undefined).finally(() => { busy = false; });
+    };
+    const timer = setInterval(check, RECHECK_MS);
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') check(); });
+    return () => { clearInterval(timer); sub.remove(); };
+  }, []);
   const retry = async () => {
     setTrying(true);
     try {
@@ -41,6 +60,9 @@ export function OfflineBanner({ serverName, onRetry }: { serverName: string; onR
     </View>
   );
 }
+
+/** How often the banner checks whether the server can be reached again. */
+const RECHECK_MS = 5000;
 
 const st = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.warnText, paddingHorizontal: 16, paddingBottom: 8 },

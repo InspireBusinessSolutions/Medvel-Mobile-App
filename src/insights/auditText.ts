@@ -48,6 +48,7 @@ export function screenName(path: string): string {
 function changeText(method: string, path: string): string {
   if (path === '/management/settings') return 'changed their settings';
   if (path === '/management/insights/ai-summary') return 'created an AI summary';
+  if (path === '/management/insights/ask') return 'asked a question';
   if (path.startsWith('/management/alerts/rules')) return method === 'POST' ? 'added an alert rule' : method === 'DELETE' ? 'removed an alert rule' : 'changed an alert rule';
   if (/\/management\/alerts\/[^/]+\/read$/.test(path) || path === '/management/alerts/read-all') return 'marked alerts read';
   if (path.startsWith('/management/alerts/push-device')) return method === 'DELETE' ? 'turned off lock-screen alerts on a phone' : 'turned on lock-screen alerts on a phone';
@@ -65,6 +66,7 @@ export function auditTitle(e: AuditEntry): string {
     return `${e.userName} shared ${what} as PDF`;
   }
   if (e.kind === 'view') return `${e.userName} opened ${screenName(e.path)}`;
+  if (e.path === '/management/insights/ask' && e.question) return `${e.userName} asked “${e.question}”`;
   return `${e.userName} ${changeText(e.method, e.path)}`;
 }
 

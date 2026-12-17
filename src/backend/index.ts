@@ -26,7 +26,7 @@ export interface BackendDefinition {
 const REGISTRY: Record<string, BackendDefinition> = {
   medvel: {
     id: 'medvel',
-    displayName: 'Medvel',
+    displayName: 'MedVel',
     // The Medvel API checks the app version on every mobile-session request (426 without it).
     requestHeaders: (appVersion) => ({ 'X-App-Version': appVersion }),
     // MA-BE-07: the app calls the versioned API, so a later /v2 cannot break phones on this version.
