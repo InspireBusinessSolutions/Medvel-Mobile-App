@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Medvel Management",
+    "name": "MedVel Management",
     "slug": "medvel-management",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,7 @@
     "scheme": "medvelmanagement",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.medvel.management",
       "supportsTablet": true
     },
@@ -40,13 +40,21 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "Medvel uses Face ID to unlock the app."
+          "faceIDPermission": "MedVel uses Face ID to unlock the app."
         }
       ],
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Medvel uses Face ID to unlock the app."
+          "faceIDPermission": "MedVel uses Face ID to unlock the app."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F766E",
+          "defaultChannel": "alerts",
+          "icon": "./assets/images/notification-icon.png"
         }
       ],
       "./plugins/withAndroidRecentsPrivacy.js"
@@ -54,6 +62,18 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "allowHttp": false,
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "35744c81-0764-4a26-aeca-42c4ef7d0e1a"
+      }
+    },
+    "owner": "harsha.janga"
   }
 }

@@ -1,27 +1,33 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError, isTransient } from '@/api/client';
-import type { AppAlert, FigureKey, HomeTile, Targets } from '@/backend/types';
+import type { AppAlert, FigureKey, HomeTile } from '@/backend/types';
 import { clearSnapshotCache, loadSnapshot, saveSnapshot, type SavedHome } from '@/cache/snapshotCache';
 import { Ring } from '@/components/insights/charts';
-import { BellButton, BranchPill, BranchSheet, ChangeChip, IconBadge, Notice, SectionHeader, TabBar, type IconName } from '@/components/insights/ui';
+import { TargetsTile } from '@/components/insights/TargetsTile';
+import { BellButton, BranchPill, BranchSheet, ChangeChip, IconBadge, Loading, Notice, SectionHeader, TabBar, type IconName } from '@/components/insights/ui';
 import { Logo } from '@/components/Logo';
 import { alertIcon } from '@/insights/alertIcons';
-import { FIGURES, SMALL_TILES } from '@/insights/catalogue';
+import { openAlert } from '@/insights/openAlert';
+import { FIGURES } from '@/insights/catalogue';
+import { isShown, useHomeLayout } from '@/insights/homeLayout';
+import { useWide, wideBody } from '@/insights/useWide';
 import { useInsights } from '@/insights/InsightsProvider';
-import { changeOf, dayLabel, formatValue, weekdayName } from '@/insights/periods';
-import { formatInr, greetingFor } from '@/lib/format';
+import { usePeriodicRefresh } from '@/insights/usePeriodicRefresh';
+import { addDays, changeOf, dayLabel, formatValue, weekdayName } from '@/insights/periods';
+import { formatInr, greetingFor, greetingName } from '@/lib/format';
+import { hospitalTimeZone } from '@/insights/hospitalTime';
 import { useSession } from '@/session/SessionProvider';
 import { colors, palette } from '@/theme';
 
 /**
- * Home (MA-HOME-01..04): what needs attention and targets first, then
- * patients, beds and today's money, each against the same weekday last week
+ * Home (MA-HOME-01..04): what needs attention, then today's money (billed,
+ * collected, dues), patients and beds, each against the same weekday last week
  * up to the same time. Shown from the encrypted cache at once, then refreshed (NFR-02);
  * offline, the last figures stay visible with their time (NFR-05). The
  * backend decides access: a refused request shows a message, never figures.
@@ -30,18 +36,19 @@ import { colors, palette } from '@/theme';
 type Shown = { data: SavedHome; source: 'live' | 'cache'; savedAt: number };
 type Problem = { kind: 'denied' } | { kind: 'error'; message: string; transient: boolean };
 
-const REFRESH_ON_RESUME_AFTER_MS = 5 * 60 * 1000;
-
 export default function HomeScreen() {
-  const { backend, cacheOwner, status } = useSession();
+  const { backend, cacheOwner, status, user } = useSession();
   const ins = useInsights();
+  // Compare branches: Management Level 1 with two or more branches (MA-BR-02).
+  const canCompare = !!user && backend.canCompareBranches(user) && (ins.branches?.branches.length ?? 0) >= 2;
   const { branchId, hidden, canSee, refreshAlerts, seedAlerts } = ins;
   const [shown, setShown] = useState<Shown | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [branchSheet, setBranchSheet] = useState(false);
-  const lastFetch = useRef(0);
+  const [layout] = useHomeLayout(cacheOwner);
+  const wide = useWide();
   const ownerKey = cacheOwner ? `${cacheOwner.userId}@${cacheOwner.organizationId}` : '';
   const hiddenKey = hidden.join(',');
 
@@ -49,7 +56,7 @@ export default function HomeScreen() {
     (d: SavedHome): SavedHome => ({
       ...d,
       home: { ...d.home, tiles: d.home.tiles.filter((t) => !hidden.includes(t.figure)) },
-      targets: hidden.includes('billed') ? null : (d.targets ?? null),
+      targets: null,
     }),
     [hidden],
   );
@@ -57,18 +64,15 @@ export default function HomeScreen() {
   const fetchLive = useCallback(
     async (isActive: () => boolean) => {
       if (!cacheOwner) return;
-      lastFetch.current = Date.now();
       try {
-        const [home, beds, alerts, targets] = await Promise.all([
+        const [home, beds, alerts] = await Promise.all([
           backend.getHomeFigures(branchId),
           backend.getBedsNow(branchId).catch(() => null),
           refreshAlerts(),
-          // Targets are money: not asked for when the user may not see it.
-          !hidden.includes('billed') ? backend.getTargets(branchId).catch(() => null) : Promise.resolve(null),
         ]);
         if (!isActive()) return;
         // Figures this user must not see are dropped before they are shown or saved.
-        const data = strip({ branchId, home, beds, alerts: alerts ?? [], targets });
+        const data = strip({ branchId, home, beds, alerts: alerts ?? [], targets: null });
         const savedAt = Date.now();
         setShown({ data, source: 'live', savedAt });
         setProblem(null);
@@ -114,19 +118,20 @@ export default function HomeScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerKey, branchId]);
 
-  useEffect(() => {
-    let active = true;
-    const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active' && Date.now() - lastFetch.current > REFRESH_ON_RESUME_AFTER_MS) void fetchLive(() => active);
-    });
-    return () => {
-      active = false;
-      sub.remove();
-    };
-  }, [fetchLive]);
+  usePeriodicRefresh(() => { void fetchLive(() => true); }, status === 'signed-in', backend.refreshNow);
 
+  // Offline at launch, then the server answered again (the banner's Retry, or any request): load live figures.
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    if (prevStatus.current === 'offline' && status === 'signed-in') void fetchLive(() => true);
+    prevStatus.current = status;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  // Pull down: ask the server to bring today's figures up to date first, then load them.
   const onRefresh = async () => {
     setRefreshing(true);
+    await backend.refreshNow().catch(() => undefined);
     await fetchLive(() => true);
     setRefreshing(false);
   };
@@ -139,8 +144,11 @@ export default function HomeScreen() {
   const lastWeekday = today ? weekdayName(today).slice(0, 3) : '';
   const vsText = `vs last ${lastWeekday}${home?.upTo ? ', same time' : ''}`;
   const alerts = ins.alerts.length || !data ? ins.alerts : data.alerts;
-  const attention = today ? alerts.filter((a) => a.businessDate === today && a.kind !== 'summary').sort((a, b) => Number(a.read) - Number(b.read) || b.createdAt.localeCompare(a.createdAt)) : [];
-  const newCount = attention.filter((a) => !a.read).length;
+  // Today's alerts, plus unread ones from the last week until someone opens them.
+  const attention = today ? alerts.filter((a) => a.kind !== 'summary' && (a.businessDate === today || (!a.read && a.businessDate >= addDays(today, -7)))).sort((a, b) => Number(a.read) - Number(b.read) || b.createdAt.localeCompare(a.createdAt)) : [];
+  const hasNew = attention.some((a) => !a.read);
+  // Only shown when there is something to look at today.
+  const showAttention = backend.capabilities.alerts && !!data && attention.length > 0;
   const anyMoney = canSee('billed') || canSee('collected') || canSee('outstanding');
 
   return (
@@ -162,23 +170,33 @@ export default function HomeScreen() {
             </View>
           </View>
           <View>
-            <Text style={st.sub}>{greetingFor(new Date())}</Text>
+            <Text style={st.sub}>
+              {greetingFor(new Date(), hospitalTimeZone())}
+              {greetingName(user?.name) ? `, ${greetingName(user?.name)}` : ''}
+            </Text>
             <Text style={st.h1}>Today{today ? `, ${dayLabel(today)}` : ''}</Text>
             <Text style={st.sub}>
-              {home?.refreshedAt
-                ? `Updated ${home.upTo ?? timeOf(home.refreshedAt)} · refreshes every 15 minutes`
+              {offline && shown
+                ? `Saved at ${timeOf(new Date(shown.savedAt).toISOString())} · offline`
+                : home?.refreshedAt
+                ? `Updated ${timeOf(home.refreshedAt)}`
                 : loading
-                  ? 'Loading…'
+                  ? ' '
                   : home
                     ? 'Figures are being prepared'
                     : ' '}
             </Text>
           </View>
-          {backend.capabilities.alerts && data ? (
+          {showAttention ? (
             <View style={st.row}>
-              <Text style={st.attnLabel}>
-                NEEDS ATTENTION{newCount ? <Text style={st.newCount}>{`  ${newCount} new  `}</Text> : null}
-              </Text>
+              <View style={[st.row, { gap: 8, justifyContent: 'flex-start' }]}>
+                <Text style={st.attnLabel}>NEEDS ATTENTION</Text>
+                {hasNew ? (
+                  <View style={st.newChip} accessibilityLabel="New alerts">
+                    <Text style={st.newChipText}>NEW</Text>
+                  </View>
+                ) : null}
+              </View>
               <Pressable onPress={() => router.push('/notifications')} accessibilityRole="button" style={st.seeAll}>
                 <Text style={st.seeAllText}>See all</Text>
                 <Ionicons name="chevron-forward" size={14} color={palette.brand300} />
@@ -187,58 +205,95 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
-        <View style={[st.body, backend.capabilities.alerts && data ? { marginTop: -46 } : null]}>
-          {backend.capabilities.alerts && data ? (
+        <View style={[st.body, wide && wideBody, showAttention ? { marginTop: -46 } : null]}>
+          {showAttention ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.attnRow} style={{ marginHorizontal: -16 }}>
-              {attention.length ? attention.map((a) => <AttentionCard key={a.id} alert={a} />) : <AllClear />}
+              {attention.map((a) => <AttentionCard key={a.id} alert={a} today={today} />)}
             </ScrollView>
-          ) : null}
-
-          {offline && shown ? (
-            <Notice
-              icon="cloud-offline-outline"
-              tone="warn"
-              text={`You're offline. Showing figures saved at ${timeOf(new Date(shown.savedAt).toISOString())}. They update when ${backend.displayName} can be reached.`}
-              onRetry={onRefresh}
-            />
           ) : null}
 
           {home ? (
             <>
-              {data?.targets ? <TargetsCard targets={data.targets} /> : null}
-
-              <SectionHeader title="Patients" note={vsText} />
-              <View style={st.grid}>
-                <PairTile k="opd" t={tile('opd')} sub={opdSub(tile('opd'))} colorsFrom={['#0f766e', '#14b8a6']} />
-                <PairTile k="inpatients" t={tile('inpatients')} sub={`${fmtN(tile('admissions')?.value)} admitted · ${fmtN(tile('discharges')?.value)} discharged`} colorsFrom={['#4c1d95', '#7c3aed']} />
-                {SMALL_TILES.filter((k) => tile(k)).map((k) => (
-                  <SmallTile key={k} k={k} t={tile(k)!} />
-                ))}
+              {layout.sections.filter((sec) => isShown(layout, sec)).map((sec) => {
+                const keys = layout.tiles[sec].filter((k) => isShown(layout, k));
+                if (sec === 'revenue') {
+                  const money = keys.filter((k) => tile(k as FigureKey));
+                  return anyMoney && money.length ? (
+                    <View key={sec} style={st.section}>
+                      <SectionHeader title="Revenue today" note={vsText} />
+                      <MoneyTiles order={money as FigureKey[]} billed={tile('billed')} collected={tile('collected')} outstanding={tile('outstanding')} vsText={vsText} />
+                    </View>
+                  ) : null;
+                }
+                if (sec === 'patients') {
+                  const shownKeys = keys.filter((k) => tile(k as FigureKey));
+                  return shownKeys.length ? (
+                    <View key={sec} style={st.section}>
+                      <SectionHeader title="Patients" note={vsText} />
+                      <View style={st.grid}>
+                        {shownKeys.map((k) =>
+                          k === 'opd' ? (
+                            <PairTile key={k} k="opd" t={tile('opd')} sub={opdSub(tile('opd'))} colorsFrom={['#0f766e', '#14b8a6']} />
+                          ) : k === 'inpatients' ? (
+                            <PairTile key={k} k="inpatients" t={tile('inpatients')} sub={`${fmtN(tile('admissions')?.value)} admitted · ${fmtN(tile('discharges')?.value)} discharged`} colorsFrom={['#4c1d95', '#7c3aed']} />
+                          ) : (
+                            <SmallTile key={k} k={k as FigureKey} t={tile(k as FigureKey)!} />
+                          ),
+                        )}
+                      </View>
+                    </View>
+                  ) : null;
+                }
+                if (sec === 'targets') {
+                  // Revenue against target is money: not for users without revenue access.
+                  return keys.includes('targets') && canSee('billed') ? (
+                    <View key={sec} style={st.section}>
+                      <SectionHeader title="Targets this month" note="Tap for every target" />
+                      <TargetsTile branchId={branchId} reloadKey={home.refreshedAt ?? null} />
+                    </View>
+                  ) : null;
+                }
+                if (sec === 'beds') {
+                  return keys.includes('beds') ? (
+                    <View key={sec} style={st.section}>
+                      <SectionHeader title="Beds" note={`Right now · ${ins.branchName}`} />
+                      <BedsCard data={data!} />
+                    </View>
+                  ) : null;
+                }
+                return keys.length ? (
+                  <View key={sec} style={st.section}>
+                    <SectionHeader title="Hospital services" note="Open for the figures" />
+                    <View style={st.grid}>
+                      {keys.map((k) => (
+                        <ServiceTile key={k} k={k as ServiceKey} />
+                      ))}
+                    </View>
+                  </View>
+                ) : null;
+              })}
+              <View style={st.homeActions}>
+                {canCompare ? (
+                  <Pressable onPress={() => router.push('/branch-comparison')} accessibilityRole="button" accessibilityLabel="Compare branches" style={st.actionButton}>
+                    <Ionicons name="git-compare-outline" size={15} color={colors.brandText} />
+                    <Text style={st.actionText}>Compare branches</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={() => router.push('/home-layout')} accessibilityRole="button" accessibilityLabel="Arrange Home" style={st.actionButton}>
+                  <Ionicons name="options-outline" size={15} color={colors.brandText} />
+                  <Text style={st.actionText}>Arrange Home</Text>
+                </Pressable>
               </View>
-
-              <SectionHeader title="Beds" note={`Right now · ${ins.branchName}`} />
-              <BedsCard data={data!} />
-
-              {anyMoney ? (
-                <>
-                  <SectionHeader title="Revenue today" note={home.upTo ? `Up to ${home.upTo}` : undefined} />
-                  <MoneyTiles billed={tile('billed')} collected={tile('collected')} outstanding={tile('outstanding')} vsText={vsText} />
-                </>
-              ) : (
-                <View style={st.lock} accessibilityRole="text">
-                  <Ionicons name="lock-closed-outline" size={18} color={colors.muted} />
-                  <Text style={st.lockText}>Revenue, collections and dues aren&apos;t part of your access. A super admin can change this.</Text>
-                </View>
-              )}
             </>
           ) : problem?.kind === 'denied' ? (
             <Notice icon="lock-closed-outline" text="Your account is not allowed to see the management figures. Ask your hospital administrator if you need them." />
           ) : problem?.kind === 'error' ? (
             <Notice icon="alert-circle-outline" tone="danger" text={problem.message} onRetry={onRefresh} />
-          ) : status === 'offline' ? (
+          ) : status === 'offline' && !loading ? (
+            // Only once the saved figures were looked for: they take a moment to decrypt.
             <Notice icon="cloud-offline-outline" text={`Offline, and no saved figures on this phone. Try again when ${backend.displayName} can be reached.`} onRetry={onRefresh} />
           ) : (
-            <Notice icon="hourglass-outline" text="Loading figures…" />
+            <Loading text="Loading figures" variant="home" />
           )}
 
           <Text style={st.fine}>
@@ -274,12 +329,13 @@ const ATTN = {
   target: { color: palette.brand700, label: 'TARGET' },
 } as const;
 
-function AttentionCard({ alert }: { alert: AppAlert }) {
+function AttentionCard({ alert, today }: { alert: AppAlert; today: string | null }) {
+  const day = !today || alert.businessDate === today ? '' : alert.businessDate === addDays(today, -1) ? 'Yesterday ' : `${weekdayName(alert.businessDate).slice(0, 3)} `;
   const { markRead } = useInsights();
   const k = ATTN[alert.urgent ? 'urgent' : alert.kind === 'target' ? 'target' : 'alert'];
   const go = () => {
     void markRead(alert.id);
-    router.push({ pathname: '/figure/[key]', params: { key: alert.opens.figure, date: alert.opens.date } });
+    openAlert(alert);
   };
   return (
     <Pressable onPress={go} accessibilityRole="button" accessibilityLabel={`${alert.read ? '' : 'New. '}${alert.urgent ? 'Urgent. ' : ''}${alert.title}. ${alert.body}`} style={[st.attnCard, { borderLeftColor: k.color }]}>
@@ -290,7 +346,7 @@ function AttentionCard({ alert }: { alert: AppAlert }) {
         </View>
         <View style={[st.row, { gap: 6 }]}>
           {!alert.read ? <View style={st.dot} /> : null}
-          <Text style={st.attnTime}>{timeOf(alert.createdAt)}</Text>
+          <Text style={st.attnTime}>{day}{timeOf(alert.createdAt)}</Text>
         </View>
       </View>
       <Text style={st.attnTitle} numberOfLines={2}>
@@ -303,75 +359,6 @@ function AttentionCard({ alert }: { alert: AppAlert }) {
   );
 }
 
-const TARGET_LABEL: Record<Targets['rows'][number]['key'], string> = {
-  billed_today: 'Billing today',
-  collected_today: 'Collections today',
-  billed_month: 'Billing this month',
-};
-
-/** Billing and collections against the revenue target, with a marker for where a usual day is by now. */
-function TargetsCard({ targets }: { targets: Targets }) {
-  if (!targets.available) {
-    return (
-      <View style={st.card}>
-        <Text style={st.cardTitle}>Targets</Text>
-        <Text style={st.tgSmall}>{targets.reason}</Text>
-      </View>
-    );
-  }
-  return (
-    <View style={[st.card, { gap: 14 }]}>
-      <View style={st.row}>
-        <Text style={st.cardTitle}>Targets</Text>
-        <View style={[st.row, { gap: 6 }]}>
-          <View style={st.marker} />
-          <Text style={st.tgSmall}>where you should be by now</Text>
-        </View>
-      </View>
-      {targets.rows.map((r) => {
-        const share = r.target > 0 ? r.actual / r.target : 0;
-        const expected = r.expectedShare;
-        const ahead = expected == null || share >= expected;
-        const gap = expected == null ? null : Math.abs(r.actual - r.target * expected);
-        const tone = ahead ? colors.brandText : '#b45309';
-        const words = gap == null ? '' : `${ahead ? 'Ahead of' : 'Behind'} pace by ${formatInr(gap)}`;
-        return (
-          <Pressable
-            key={r.key}
-            onPress={() => router.push({ pathname: '/figure/[key]', params: { key: r.figure, period: r.period } })}
-            accessibilityRole="button"
-            accessibilityLabel={`${TARGET_LABEL[r.key]}: ${formatInr(r.actual)} of ${formatInr(r.target)}, ${Math.round(share * 100)}% of target${words ? `. ${words}` : ''}. Open details`}
-            style={({ pressed }) => [{ gap: 6 }, pressed && { opacity: 0.7 }]}>
-            <View style={st.row}>
-              <Text style={st.tgLabel}>{TARGET_LABEL[r.key]}</Text>
-              <Text style={st.tgSmall}>
-                <Text style={st.tgValue}>{formatInr(r.actual)}</Text> of {formatInr(r.target)}
-              </Text>
-            </View>
-            <View style={st.tgBar}>
-              <View style={[st.tgFill, { width: `${Math.min(100, share * 100).toFixed(1)}%` as `${number}%`, backgroundColor: ahead ? colors.brand : '#f59e0b' }]} />
-              {expected != null ? <View style={[st.tgMark, { left: `${(expected * 100).toFixed(1)}%` as `${number}%` }]} /> : null}
-            </View>
-            <View style={st.row}>
-              <Text style={st.tgSmall}>{`${Math.round(share * 100)}% of target`}</Text>
-              {words ? <Text style={[st.tgSmall, { color: tone, fontWeight: '600' }]}>{`${ahead ? '▲' : '▼'} ${words}`}</Text> : null}
-            </View>
-          </Pressable>
-        );
-      })}
-      {targets.scopeLabel ? <Text style={st.tgSmall}>{`Monthly revenue target: ${targets.scopeLabel.toLowerCase()}. Collections use the same target.`}</Text> : null}
-    </View>
-  );
-}
-
-function AllClear() {
-  return (
-    <View style={[st.attnCard, { borderLeftColor: colors.brand }]}>
-      <Text style={st.attnTitle}>All clear</Text>
-      <Text style={st.attnBody}>No alerts today.</Text>
-    </View>
-  );
-}
 
 /** The change in words for screen readers, e.g. ", up +6.0%". */
 function said(unit: HomeTile['unit'], cur: number | null, prev: number | null): string {
@@ -379,13 +366,12 @@ function said(unit: HomeTile['unit'], cur: number | null, prev: number | null): 
   return c ? (c.flat ? ', no change' : `, ${c.up ? 'up' : 'down'} ${c.text}`) : '';
 }
 
-function MoneyTiles({ billed, collected, outstanding, vsText }: { billed: HomeTile | null; collected: HomeTile | null; outstanding: HomeTile | null; vsText: string }) {
+function MoneyTiles({ order, billed, collected, outstanding, vsText }: { order: FigureKey[]; billed: HomeTile | null; collected: HomeTile | null; outstanding: HomeTile | null; vsText: string }) {
   const paidNow = collected?.sources?.period ?? null;
   const share = billed?.value && paidNow != null ? Math.max(0, Math.min(1, paidNow / billed.value)) : null;
   const old = collected?.sources ? collected.sources.earlier_1_7 + collected.sources.earlier_8_30 + collected.sources.earlier_over_30 : null;
-  return (
-    <View style={st.grid}>
-      {billed ? (
+  const parts: Partial<Record<FigureKey, React.ReactNode>> = {
+    billed: billed ? (
         <Pressable onPress={() => open('billed')} accessibilityRole="button" accessibilityLabel={`Billed today ${formatValue('money', billed.value)}${said('money', billed.value, billed.compareValue)} ${vsText}. Open details`} style={st.full}>
           <LinearGradient colors={[palette.ink900, palette.brand900, palette.brand700]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={st.bigCard}>
             <View style={st.row}>
@@ -414,11 +400,11 @@ function MoneyTiles({ billed, collected, outstanding, vsText }: { billed: HomeTi
             ) : null}
           </LinearGradient>
         </Pressable>
-      ) : null}
-      {collected ? (
+    ) : null,
+    collected: collected ? (
         <WhiteTile k="collected" value={formatValue('money', collected.value)} spoken={said('money', collected.value, collected.compareValue)} sub={old != null ? `incl. ${formatInr(old)} old dues` : FIGURES.collected.homeSub} change={<ChangeChip unit="money" cur={collected.value} prev={collected.compareValue} />} />
-      ) : null}
-      {outstanding ? (
+    ) : null,
+    outstanding: outstanding ? (
         <WhiteTile
           k="outstanding"
           value={formatValue('money', outstanding.value)}
@@ -426,15 +412,16 @@ function MoneyTiles({ billed, collected, outstanding, vsText }: { billed: HomeTi
           sub="Change in a week · see the 20 largest"
           change={<ChangeChip unit="money" cur={outstanding.value} prev={outstanding.compareValue} upIsGood={false} />}
         />
-      ) : null}
-    </View>
-  );
+    ) : null,
+  };
+  return <View style={st.grid}>{order.map((k) => (parts[k] ? <Fragment key={k}>{parts[k]}</Fragment> : null))}</View>;
 }
 
 function WhiteTile({ k, value, spoken = '', sub, change }: { k: FigureKey; value: string; spoken?: string; sub: string; change: React.ReactNode }) {
   const f = FIGURES[k];
+  const wide = useWide();
   return (
-    <Pressable onPress={() => open(k)} accessibilityRole="button" accessibilityLabel={`${f.homeLabel}: ${value}${spoken}. Open details`} style={({ pressed }) => [st.tile, pressed && st.pressed]}>
+    <Pressable onPress={() => open(k)} accessibilityRole="button" accessibilityLabel={`${f.homeLabel}: ${value}${spoken}. Open details`} style={({ pressed }) => [st.tile, wide && st.third, pressed && st.pressed]}>
       <View style={st.row}>
         <IconBadge name={f.icon as IconName} color={f.tint} bg={f.tintBg} />
         {change}
@@ -451,10 +438,11 @@ function WhiteTile({ k, value, spoken = '', sub, change }: { k: FigureKey; value
 }
 
 function PairTile({ k, t, sub, colorsFrom }: { k: FigureKey; t: HomeTile | null; sub: string; colorsFrom: [string, string] }) {
+  const wide = useWide();
   if (!t) return null;
   const f = FIGURES[k];
   return (
-    <Pressable onPress={() => open(k)} accessibilityRole="button" accessibilityLabel={`${f.homeLabel}: ${formatValue(t.unit, t.value)}${said(t.unit, t.value, t.compareValue)}. ${sub}. Open details`} style={st.half}>
+    <Pressable onPress={() => open(k)} accessibilityRole="button" accessibilityLabel={`${f.homeLabel}: ${formatValue(t.unit, t.value)}${said(t.unit, t.value, t.compareValue)}. ${sub}. Open details`} style={[st.half, wide && st.third]}>
       <LinearGradient colors={colorsFrom} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[st.bigCard, { minHeight: 150 }]}>
         <View style={st.row}>
           <IconBadge name={f.icon as IconName} color="#fff" bg="rgba(255,255,255,0.18)" />
@@ -481,6 +469,27 @@ function SmallTile({ k, t }: { k: FigureKey; t: HomeTile }) {
   );
 }
 
+type ServiceKey = 'theatre' | 'diagnostics' | 'pharmacy' | 'feedback';
+const SERVICES: Record<ServiceKey, { label: string; sub: string; icon: IconName; tint: string; bg: string }> = {
+  theatre: { label: 'Operation theatre', sub: 'Surgeries, cancellations, theatre use', icon: 'medkit-outline', tint: '#be123c', bg: '#ffe4e6' },
+  diagnostics: { label: 'Lab & radiology', sub: 'Tests, turnaround time, pending reports', icon: 'flask-outline', tint: '#1d4ed8', bg: '#dbeafe' },
+  pharmacy: { label: 'Pharmacy', sub: 'Sales, margin, stock, expiry', icon: 'bandage-outline', tint: '#7c3aed', bg: '#ede9fe' },
+  feedback: { label: 'Patient feedback', sub: 'Ratings, would-recommend score, comments', icon: 'chatbubbles-outline', tint: '#b45309', bg: '#fef3c7' },
+};
+
+function ServiceTile({ k }: { k: ServiceKey }) {
+  const x = SERVICES[k];
+  return (
+    <Pressable onPress={() => router.push(`/${k}`)} accessibilityRole="button" accessibilityLabel={`${x.label}: ${x.sub}. Open`} style={({ pressed }) => [st.svc, pressed && st.pressed]}>
+      <IconBadge name={x.icon} color={x.tint} bg={x.bg} />
+      <Text style={[st.tileLabel, { color: x.tint, marginTop: 8 }]}>{x.label.toUpperCase()}</Text>
+      <Text style={st.tileSub} numberOfLines={2}>
+        {x.sub}
+      </Text>
+    </Pressable>
+  );
+}
+
 function BedsCard({ data }: { data: SavedHome }) {
   const beds = data.beds;
   const occ = data.home.tiles.find((t) => t.figure === 'occupancy');
@@ -488,7 +497,7 @@ function BedsCard({ data }: { data: SavedHome }) {
     return (
       <Notice
         icon="bed-outline"
-        text={beds?.unavailable ?? occ?.unavailable ?? 'Bed figures appear after the next refresh.'}
+        text={beds?.unavailable ?? occ?.unavailable ?? 'Bed figures are not available yet.'}
       />
     );
   }
@@ -529,7 +538,8 @@ const st = StyleSheet.create({
   sub: { color: colors.onDarkMuted, fontSize: 13 },
   h1: { color: '#fff', fontSize: 27, lineHeight: 32, fontWeight: '700', marginVertical: 2 },
   attnLabel: { color: '#fff', fontSize: 11.5, fontWeight: '700', letterSpacing: 0.8 },
-  newCount: { backgroundColor: '#f97316', color: '#fff' },
+  newChip: { backgroundColor: '#f97316', borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
+  newChipText: { color: '#fff', fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 6 },
   seeAllText: { color: palette.brand300, fontWeight: '600', fontSize: 13.5 },
   body: { paddingHorizontal: 16, gap: 12 },
@@ -554,8 +564,6 @@ const st = StyleSheet.create({
   tileLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, marginTop: 10 },
   tileValue: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.text },
   tileSub: { fontSize: 12, color: colors.muted },
-  lock: { flexDirection: 'row', gap: 12, padding: 14, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, marginTop: 8 },
-  lockText: { flex: 1, fontSize: 13.5, lineHeight: 20, color: colors.label },
   beds: { flexDirection: 'row', alignItems: 'center', gap: 18, backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 16 },
   bedsTop: { borderBottomWidth: 1, borderBottomColor: colors.subtle, paddingBottom: 6 },
   bedsTopLabel: { fontSize: 12, fontWeight: '600', color: colors.muted },
@@ -565,13 +573,12 @@ const st = StyleSheet.create({
   bedsKey: { flex: 1, fontSize: 13, color: colors.text },
   bedsVal: { fontSize: 13, fontWeight: '700', color: colors.text },
   card: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 6 },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
   marker: { width: 2, height: 12, backgroundColor: palette.ink900, borderRadius: 1 },
-  tgLabel: { fontSize: 13.5, fontWeight: '600', color: colors.text },
-  tgValue: { fontSize: 14, fontWeight: '700', color: colors.text },
-  tgSmall: { fontSize: 12, color: colors.muted },
-  tgBar: { height: 10, borderRadius: 5, backgroundColor: palette.ink100, justifyContent: 'center' },
-  tgFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 5 },
-  tgMark: { position: 'absolute', top: -4, bottom: -4, width: 2, marginLeft: -1, backgroundColor: palette.ink900, borderRadius: 1 },
+  section: { gap: 12 },
+  third: { flexBasis: '30%' },
+  svc: { flexGrow: 1, flexBasis: '30%', minWidth: 150, backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 14, gap: 2 },
+  homeActions: { flexDirection: 'row', justifyContent: 'center', gap: 16, paddingVertical: 10 },
+  actionButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 },
+  actionText: { color: colors.brandText, fontWeight: '600', fontSize: 13.5 },
   fine: { fontSize: 11.5, color: colors.faint, textAlign: 'center', lineHeight: 16, marginTop: 8 },
 });

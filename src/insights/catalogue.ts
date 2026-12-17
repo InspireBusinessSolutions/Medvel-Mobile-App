@@ -51,6 +51,7 @@ export const FIGURES: Record<FigureKey, FigureInfo> = {
   occupancy: f({ key: 'occupancy', title: 'Bed occupancy', homeLabel: 'Bed occupancy', homeSub: '', unit: 'percent', totalLabel: 'Average for the period', department: false, doctor: false, breakdownTitle: 'Occupancy by ward', icon: 'bed-outline', tint: '#0f766e', tintBg: '#ccfbf1' }),
   conversion: f({ key: 'conversion', title: 'OPD to IP conversion', homeLabel: 'OPD → IP', homeSub: 'OPD patients admitted', unit: 'percent', totalLabel: 'For the period', department: true, doctor: false, breakdownTitle: null, icon: 'arrow-forward-outline', tint: '#be185d', tintBg: '#fce7f3' }),
   averageStay: f({ key: 'averageStay', title: 'Average length of stay', homeLabel: 'Average stay', homeSub: '', unit: 'days', totalLabel: 'For the period', department: true, doctor: true, breakdownTitle: null, icon: 'hourglass-outline', tint: '#0369a1', tintBg: '#e0f2fe' }),
+  bedDays: f({ key: 'bedDays', title: 'Occupied bed-days', homeLabel: 'Bed-days', homeSub: 'Beds in use, counted at midnight', unit: 'count', totalLabel: 'Total for the period', department: true, doctor: true, breakdownTitle: 'By ward', icon: 'bed-outline', tint: '#6d28d9', tintBg: '#ede9fe' }),
 };
 
 /** Names for breakdown keys sent by the backend; unknown keys are tidied up. */
@@ -107,4 +108,14 @@ export const visible = (key: FigureKey, hidden: readonly FigureKey[]) => !hidden
 
 export function isFigureKey(v: unknown): v is FigureKey {
   return typeof v === 'string' && v in FIGURES;
+}
+
+/** A collection shift (Medvel MORNING/EVENING/NIGHT); "" when the payment had no shift. */
+export function shiftLabel(key: string): string {
+  const k = key.toUpperCase();
+  if (k === 'MORNING') return 'Morning shift';
+  if (k === 'EVENING') return 'Evening shift';
+  if (k === 'NIGHT') return 'Night shift';
+  if (!k) return 'Shift not recorded';
+  return key.charAt(0).toUpperCase() + key.slice(1).toLowerCase() + ' shift';
 }

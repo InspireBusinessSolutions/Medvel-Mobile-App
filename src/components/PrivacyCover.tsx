@@ -12,7 +12,7 @@ export function PrivacyCover() {
   return (
     <View testID="privacy-cover" style={[StyleSheet.absoluteFill, styles.cover]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Logo size={56} />
-      <Text style={styles.name}>Medvel</Text>
+      <Text style={styles.name}>MedVel</Text>
     </View>
   );
 }

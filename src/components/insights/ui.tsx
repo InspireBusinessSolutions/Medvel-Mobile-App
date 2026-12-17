@@ -1,13 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { FigureUnit } from '@/backend/types';
 import { changeOf } from '@/insights/periods';
 import { useInsights } from '@/insights/InsightsProvider';
+import { Logo } from '@/components/Logo';
+import { useSession } from '@/session/SessionProvider';
 import { colors, palette } from '@/theme';
+import { Skeleton, type SkeletonVariant } from './Skeleton';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -138,7 +141,7 @@ export function OptionRow({ title, sub, selected, onPress, left, disabled }: { t
 }
 
 export function Initials({ name }: { name: string }) {
-  const parts = name.replace(/^Dr\.?\s+/i, '').split(/\s+/).filter(Boolean);
+  const parts = name.replace(/^(Dr|Mr|Mrs|Ms|Miss|Prof|Sri|Smt)\.?\s+/i, '').split(/\s+/).filter(Boolean);
   const t = ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
   return (
     <View style={s.initials}>
@@ -197,6 +200,28 @@ export function BellButton() {
   );
 }
 
+/**
+ * The app's top row, as on Home: logo and hospital name, then the branch
+ * picker and the notifications bell. Opens its own branch sheet.
+ */
+export function AppHeader() {
+  const { backend } = useSession();
+  const [sheet, setSheet] = useState(false);
+  return (
+    <View style={s.appHeader}>
+      <View style={s.appBrand}>
+        <Logo size={28} />
+        <Text style={s.appBrandText} numberOfLines={1}>{backend.displayName}</Text>
+      </View>
+      <View style={s.appActions}>
+        <BranchPill onPress={() => setSheet(true)} />
+        {backend.capabilities.alerts ? <BellButton /> : null}
+      </View>
+      <BranchSheet visible={sheet} onClose={() => setSheet(false)} />
+    </View>
+  );
+}
+
 export function BackButton({ onPress }: { onPress?: () => void }) {
   return (
     <Pressable
@@ -209,17 +234,16 @@ export function BackButton({ onPress }: { onPress?: () => void }) {
   );
 }
 
-type Tab = 'home' | 'revenue' | 'patients' | 'beds' | 'settings';
+type Tab = 'home' | 'staff' | 'ai-summary' | 'leaderboard' | 'settings';
 
-/** Bottom navigation, as in the prototype: Revenue, Patients and Beds open their figure. */
+/** Bottom navigation for the management app. */
 export function TabBar({ current }: { current: Tab }) {
   const insets = useSafeAreaInsets();
-  const { canSee } = useInsights();
   const tabs: { key: Tab; label: string; icon: IconName; go: () => void }[] = [
     { key: 'home', label: 'Home', icon: 'home-outline', go: () => router.dismissTo('/') },
-    ...(canSee('billed') ? [{ key: 'revenue' as Tab, label: 'Revenue', icon: 'cash-outline' as IconName, go: () => router.push('/figure/billed') }] : []),
-    { key: 'patients', label: 'Patients', icon: 'people-outline', go: () => router.push('/figure/opd') },
-    { key: 'beds', label: 'Beds', icon: 'bed-outline', go: () => router.push('/figure/occupancy') },
+    { key: 'staff', label: 'Staff', icon: 'people-outline', go: () => router.push('/staff') },
+    { key: 'ai-summary', label: 'AI Summary', icon: 'sparkles-outline', go: () => router.push('/ai-summary') },
+    { key: 'leaderboard', label: 'Leaderboard', icon: 'trophy-outline', go: () => router.push('/leaderboard') },
     { key: 'settings', label: 'Settings', icon: 'settings-outline', go: () => (current === 'home' ? router.push('/settings') : router.replace('/settings')) },
   ];
   return (
@@ -229,12 +253,23 @@ export function TabBar({ current }: { current: Tab }) {
         return (
           <Pressable key={t.key} onPress={on ? undefined : t.go} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} style={s.tab}>
             <View style={[s.tabIcon, on && { backgroundColor: palette.brand100 }]}>
-              <Ionicons name={t.icon} size={21} color={on ? colors.brandText : colors.muted} />
+              {t.key === 'leaderboard' ? <LeaderboardTabIcon color={on ? colors.brandText : colors.muted} /> : <Ionicons name={t.icon} size={21} color={on ? colors.brandText : colors.muted} />}
             </View>
             <Text style={[s.tabLabel, on && { color: colors.brandText, fontWeight: '700' }]}>{t.label}</Text>
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+function LeaderboardTabIcon({ color }: { color: string }) {
+  return (
+    <View style={{ width: 24, height: 22, alignItems: 'center', justifyContent: 'flex-end' }} accessibilityElementsHidden>
+      <View style={{ position: 'absolute', top: 0, flexDirection: 'row', gap: 3 }}>
+        {['1', '2', '3'].map((rank) => <Text key={rank} style={{ color, fontSize: 7, lineHeight: 8, fontWeight: '800' }}>{rank}</Text>)}
+      </View>
+      <Ionicons name="podium-outline" size={19} color={color} />
     </View>
   );
 }
@@ -255,7 +290,18 @@ export function Notice({ icon, text, tone = 'muted', onRetry }: { icon: IconName
   );
 }
 
+/** Something is loading: a spinner and what is coming (announced to screen readers). */
+/** A skeleton in the shape of what is loading; `text` is read out by screen readers. */
+export function Loading({ text, variant = 'report' }: { text: string; variant?: SkeletonVariant }) {
+  return <Skeleton variant={variant} label={text} />;
+}
+
 export const s = StyleSheet.create({
+  loading: { justifyContent: 'center', paddingVertical: 22 },
+  appHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 42 },
+  appBrand: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  appBrandText: { color: '#fff', fontSize: 18, fontWeight: '700', flexShrink: 1 },
+  appActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   chipText: { fontSize: 12, fontWeight: '700' },
   chipSuffix: { fontSize: 12 },

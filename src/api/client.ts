@@ -50,6 +50,8 @@ export interface AuthHooks {
   refreshAccessToken: () => Promise<string | null>;
   /** The server accepted a session token (so the session is live and the server reachable). */
   onAuthenticated?: () => void;
+  /** The server refused this app version mid-session (HTTP 426): the app must be updated. */
+  onUpgradeRequired?: (message: string) => void;
 }
 
 export interface ApiClientOptions {
@@ -60,9 +62,12 @@ export interface ApiClientOptions {
   /** Shown for connection problems, e.g. "Could not reach the Medvel server." */
   serverName?: string;
   fetchImpl?: typeof fetch;
+  /** Told after every request whether the server answered at all (for the offline banner). */
+  onReachability?: (reachable: boolean) => void;
 }
 
 export interface RequestOptions {
+  timeoutMs?: number;
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string>;
@@ -119,10 +124,11 @@ export function createApiClient(opts: ApiClientOptions) {
     const qs = ro.query ? '?' + new URLSearchParams(ro.query).toString() : '';
     const controller = new AbortController();
     let timedOut = false;
+    const effectiveTimeoutMs = ro.timeoutMs ?? opts.timeoutMs;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, opts.timeoutMs);
+    }, effectiveTimeoutMs);
 
     let res: Response;
     try {
@@ -133,10 +139,15 @@ export function createApiClient(opts: ApiClientOptions) {
         signal: controller.signal,
       });
     } catch {
+      // No answer at all counts against the connection. A slow request given its own longer
+      // time limit (AI answers, a full refresh) that runs out does not: the server is there,
+      // just busy, and the app must not say "no internet" for that.
+      if (!(timedOut && ro.timeoutMs !== undefined)) opts.onReachability?.(false);
       throw timedOut ? new ApiError('timeout', messages.timeout) : new ApiError('network', messages.network);
     } finally {
       clearTimeout(timer);
     }
+    opts.onReachability?.(true);
 
     const text = await res.text().catch(() => '');
     let data: unknown = null;
@@ -172,13 +183,18 @@ export function createApiClient(opts: ApiClientOptions) {
     if (!token) throw new ApiError('unauthorized', messages.unauthorized, 401);
     let result: T;
     try {
-      result = await send<T>(path, ro, token);
+      try {
+        result = await send<T>(path, ro, token);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.kind !== 'unauthorized' || !auth) throw e;
+        // The access token was rejected (expired early, revoked, ...): refresh once and retry.
+        const fresh = await auth.refreshAccessToken();
+        if (!fresh) throw new ApiError('unauthorized', messages.unauthorized, 401, e.code);
+        result = await send<T>(path, ro, fresh);
+      }
     } catch (e) {
-      if (!(e instanceof ApiError) || e.kind !== 'unauthorized' || !auth) throw e;
-      // The access token was rejected (expired early, revoked, ...): refresh once and retry.
-      const fresh = await auth.refreshAccessToken();
-      if (!fresh) throw new ApiError('unauthorized', messages.unauthorized, 401, e.code);
-      result = await send<T>(path, ro, fresh);
+      if (e instanceof ApiError && e.kind === 'upgrade_required') auth?.onUpgradeRequired?.(e.message);
+      throw e;
     }
     auth?.onAuthenticated?.();
     return result;

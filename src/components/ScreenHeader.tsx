@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/theme';
 
 /** Dark header with a back button, for screens pushed from home. */
-export function ScreenHeader({ title, subtitle }: { title: string; subtitle?: string }) {
+export function ScreenHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   return (
     <View style={styles.header}>
       <Pressable
@@ -25,6 +26,7 @@ export function ScreenHeader({ title, subtitle }: { title: string; subtitle?: st
           </Text>
         ) : null}
       </View>
+      {right}
     </View>
   );
 }

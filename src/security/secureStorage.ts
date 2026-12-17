@@ -18,10 +18,14 @@ export const KEYS = {
   lastOrganization: 'medvel.session.lastTenantSlug',
   deviceId: 'medvel.device.id',
   cacheKey: 'medvel.cache.key',
+  /** Key for the saved Ask chat (separate, so clearing saved figures keeps the chat). */
+  askKey: 'medvel.ask.key',
   pinRecord: 'medvel.pin.record',
   pinAttempts: 'medvel.pin.attempts',
   /** The hospital's last known screenshot setting, so it also applies offline. */
   screenshotPolicy: 'medvel.policy.screenshots',
+  /** The user's own choice to block screenshots on this phone (per account). */
+  screenshotPersonal: 'medvel.pref.screenshots',
 } as const;
 
 /** Keys from earlier versions that must not linger (the 12-hour web token). */

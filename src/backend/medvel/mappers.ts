@@ -26,8 +26,10 @@ const ROLE_LABELS: Record<string, string> = {
   ACCOUNTANT: 'Accountant',
   LAB_TECHNICIAN: 'Lab technician',
   PATHOLOGIST: 'Pathologist',
-  MANAGEMENT_LEVEL_1: 'Management · hospital-wide',
-  MANAGEMENT_LEVEL_2: 'Management · department',
+  MANAGEMENT_LEVEL_1: 'Management · Chairman / owner',
+  MANAGEMENT_LEVEL_2: 'Management · Medical Director',
+  MANAGEMENT_LEVEL_3: 'Management · CEO / CFO',
+  MANAGEMENT_LEVEL_4: 'Management · Head of Department',
 };
 
 export function medvelRoleLabel(role: string): string {
@@ -85,7 +87,7 @@ export function toSessionGrant(res: MedvelMobileAuthResponse, now: number): Sess
 
 /** Maps a failed POST /auth/login to the app's normalised sign-in errors. */
 const MEDVEL_NO_ACCESS =
-  'Your account does not have access to the Medvel management app. Ask your hospital administrator to give you management access.';
+  'Your account does not have access to the MedVel management app. Ask your hospital administrator to give you management access.';
 
 export function mapLoginError(e: unknown): unknown {
   if (!(e instanceof ApiError)) return e;

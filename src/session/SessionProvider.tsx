@@ -12,6 +12,8 @@ import {
 } from '@/backend/types';
 import { clearSnapshotCache, loadSnapshot } from '@/cache/snapshotCache';
 import { deviceIdentity } from '@/device/identity';
+import { askHistory } from '@/insights/askHistory';
+import { recentQuestions } from '@/insights/recentQuestions';
 import type { CacheOwner } from '@/lib/cachePolicy';
 import { KEYS, deleteSecure, getSecure, setSecure } from '@/security/secureStorage';
 import { backend, sessionEvents, tokens } from './runtime';
@@ -25,7 +27,7 @@ import { backend, sessionEvents, tokens } from './runtime';
  *   signed-in    the server accepted the session
  *   offline      the server could not be reached; last saved figures shown read-only
  *   unreachable  the server could not be reached and there is nothing saved to show
- *   blocked      the server refuses this app version (no update flow here: MA-AUTH-07 is out of scope)
+ *   blocked      the server refuses this app version (MA-AUTH-07: the user updates from the store)
  */
 export type SessionStatus = 'idle' | 'checking' | 'signed-out' | 'signed-in' | 'offline' | 'unreachable' | 'blocked';
 
@@ -98,7 +100,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** Clears credentials, profile and cached figures on this phone. Keeps the PIN, device ID and hospital code. */
   const clearLocal = useCallback(async () => {
     await tokens.clear().catch(() => null);
-    await Promise.all([clearSnapshotCache(), deleteSecure(KEYS.profile, KEYS.screenshotPolicy).catch(() => undefined)]);
+    await Promise.all([clearSnapshotCache(), askHistory.clear(), recentQuestions.clearAll(), deleteSecure(KEYS.profile, KEYS.screenshotPolicy).catch(() => undefined)]);
   }, []);
 
   const endSession = useCallback(
@@ -137,6 +139,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     };
     sessionEvents.onSessionEnded = () => void endSession(SESSION_ENDED_NOTICE);
+    // MA-AUTH-07: a 426 on any call mid-session blocks the app until it is updated.
+    sessionEvents.onUpgradeRequired = (message) => {
+      if (statusRef.current === 'signed-in' || statusRef.current === 'offline') {
+        setCheckError(message);
+        setSessionStatus('blocked');
+      }
+    };
     // Any request the server accepted with this session's token proves it is live again.
     sessionEvents.onAuthenticated = () => {
       if (statusRef.current === 'offline') {
@@ -148,6 +157,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       sessionEvents.onGrant = null;
       sessionEvents.onSessionEnded = null;
       sessionEvents.onAuthenticated = null;
+      sessionEvents.onUpgradeRequired = null;
     };
   }, [adoptGrant, endSession, setSessionStatus]);
 
