@@ -14,6 +14,7 @@ import { connectivity } from '@/api/connectivity';
 import { LockScreen } from '@/components/LockScreen';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PrivacyCover } from '@/components/PrivacyCover';
+import { PushBridge } from '@/components/PushBridge';
 import { StatusScreen } from '@/components/StatusScreen';
 import { API_URL, UPDATE_URL_ENV, insecureApiUrlProblem, updateUrl } from '@/config';
 import { SecurityProvider, useSecurity } from '@/security/SecurityProvider';
@@ -127,6 +128,8 @@ function Gate() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="search" options={slide} />
             <Stack.Screen name="notifications" options={slide} />
+            <Stack.Screen name="critical/index" options={slide} />
+            <Stack.Screen name="critical/[alertId]" options={slide} />
             <Stack.Screen name="patient/[visitId]" options={slide} />
             <Stack.Screen name="case-sheet/[visitId]" options={sheet} />
             <Stack.Screen name="note/[visitId]" options={sheet} />
@@ -146,6 +149,8 @@ function Gate() {
       </View>
       {overlay ? <View style={StyleSheet.absoluteFill}>{overlay}</View> : null}
       {!security.appActive ? <PrivacyCover /> : null}
+      {/* Critical result alerts: a tap opens the result once the app is unlocked. */}
+      <PushBridge ready={signedIn && !covered} />
     </View>
   );
 }

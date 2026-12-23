@@ -49,6 +49,14 @@
           "faceIDPermission": "MedVel uses Face ID to unlock the app."
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F766E",
+          "defaultChannel": "urgent",
+          "icon": "./assets/images/notification-icon.png"
+        }
+      ],
       "./plugins/withAndroidRecentsPrivacy.js"
     ],
     "experiments": {

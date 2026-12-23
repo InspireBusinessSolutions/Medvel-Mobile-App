@@ -10,8 +10,11 @@
  *   PUT  /doctor/patients/:visitId/case-sheet,  POST /doctor/patients/:visitId/notes
  *   GET  /doctor/emergency-search?q=,  POST /doctor/patients/:visitId/break-glass
  *   GET  /doctor/documents/:id/file
+ *   GET  /doctor/critical-results, /doctor/critical-results/:alertId, /doctor/doctors?q=
+ *   POST /doctor/critical-results/:alertId/acknowledge, /doctor/critical-results/:alertId/reassign
+ *   PUT  /doctor/push-device,  DELETE /doctor/push-device/:deviceId
  * Every /doctor route checks that the patient is under this doctor (treating,
- * care team, or an open break-glass window). Every /auth route shares one rate
+ * care team, sent a critical result on it, or an open break-glass window). Every /auth route shares one rate
  * limit (15 requests per 15 minutes per IP), so the app refreshes only when it must.
  */
 import type { ApiClient } from '../../api/client';
@@ -20,8 +23,11 @@ import type {
   AuthenticatorEnrollment,
   Backend,
   Changes,
+  CriticalAlertDetail,
+  CriticalAlerts,
   Credentials,
   DeviceIdentity,
+  DoctorOption,
   DoctorHome,
   DayView,
   DischargesToday,
@@ -81,7 +87,7 @@ export function createMedvelBackend({ http, appAccessRoles = DEFAULT_APP_ACCESS_
     id: 'medvel',
     displayName: 'MedVel',
     organizationLabel: 'Hospital code',
-    capabilities: { deviceList: true, authenticatorEnrollment: true },
+    capabilities: { deviceList: true, authenticatorEnrollment: true, criticalWorkflow: true, pushAlerts: true },
 
     async signIn(credentials, device, oneTimeCode) {
       try {
@@ -179,6 +185,23 @@ export function createMedvelBackend({ http, appAccessRoles = DEFAULT_APP_ACCESS_
     emergencySearch: (q) => http.request<EmergencyMatch[]>('/doctor/emergency-search', { query: { q } }),
     async openBreakGlass(visitId, reason) {
       return http.request<{ expiresAt: string }>(`/doctor/patients/${enc(visitId)}/break-glass`, { method: 'POST', body: { reason } });
+    },
+
+    listCriticalResults: () => http.request<CriticalAlerts>('/doctor/critical-results'),
+    getCriticalResult: (alertId) => http.request<CriticalAlertDetail>(`/doctor/critical-results/${enc(alertId)}`),
+    acknowledgeCriticalResult: (alertId, kind, note) =>
+      http.request<CriticalAlertDetail>(`/doctor/critical-results/${enc(alertId)}/acknowledge`, {
+        method: 'POST',
+        body: { kind: kind === 'ACTING' ? 'acting' : 'known_expected', ...(note?.trim() ? { note: note.trim() } : {}) },
+      }),
+    reassignCriticalResult: (alertId, toDoctorId, reason) =>
+      http.request<CriticalAlertDetail>(`/doctor/critical-results/${enc(alertId)}/reassign`, { method: 'POST', body: { toDoctorId, reason } }),
+    listDoctors: (q) => http.request<DoctorOption[]>('/doctor/doctors', { query: { q } }),
+    async registerPushDevice(deviceId, platform, token) {
+      await http.request('/doctor/push-device', { method: 'PUT', body: { deviceId, platform, token } });
+    },
+    async unregisterPushDevice(deviceId) {
+      await http.request<void>(`/doctor/push-device/${enc(deviceId)}`, { method: 'DELETE' });
     },
   };
 }

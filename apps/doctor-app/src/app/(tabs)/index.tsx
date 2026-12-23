@@ -9,7 +9,7 @@ import { Icon, ListRow, LoadError, Pill, clock } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Text';
 import { HOSPITAL_TIME_ZONE } from '@/config';
-import { CHANGE_KIND, attentionItems, changeTone, flatChanges, type AttentionItem } from '@/data/attention';
+import { CHANGE_KIND, attentionItems, changeTone, flatChanges, openAttention, type AttentionItem } from '@/data/attention';
 import { setInboxCount } from '@/data/inboxCount';
 import { MY_PATIENTS_KEY, loadMyPatients, unseenEvents } from '@/data/myPatients';
 import { seenSnapshot, useSeenVersion } from '@/data/seen';
@@ -252,9 +252,10 @@ function AttentionCard({ it }: { it: AttentionItem }) {
       </Text>
     </>
   );
-  if (!it.visitId) return <View style={[s.ac, { borderLeftColor: col }]}>{body}</View>;
+  const open = openAttention(it);
+  if (!open) return <View style={[s.ac, { borderLeftColor: col }]}>{body}</View>;
   return (
-    <Pressable onPress={() => openRecord(it.visitId!, it.tab)} accessibilityRole="button" accessibilityLabel={`${it.label}: ${it.title}. ${it.detail}`} style={({ pressed }) => [s.ac, { borderLeftColor: col }, pressed && { opacity: 0.85 }]}>
+    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`${it.label}: ${it.title}. ${it.detail}`} style={({ pressed }) => [s.ac, { borderLeftColor: col }, pressed && { opacity: 0.85 }]}>
       {body}
     </Pressable>
   );

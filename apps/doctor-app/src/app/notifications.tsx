@@ -7,7 +7,7 @@ import type { DoctorHome } from '@/backend/types';
 import { TopBar } from '@/components/TopBar';
 import { Chip, ChipRow, DarkHeader, EmptyState, Group, GroupLabel, Hint, ListRow, LoadError, Pill, page } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { CHANGE_KIND, attentionItems, changeTone, flatChanges } from '@/data/attention';
+import { CHANGE_KIND, attentionItems, changeTone, flatChanges, openAttention } from '@/data/attention';
 import { setInboxCount } from '@/data/inboxCount';
 import { MY_PATIENTS_KEY, loadMyPatients, unseenEvents } from '@/data/myPatients';
 import { seenSnapshot, useSeenVersion } from '@/data/seen';
@@ -74,14 +74,14 @@ export default function NotificationsScreen() {
                     body={`${it.label.charAt(0)}${it.label.slice(1).toLowerCase()} · ${it.detail}`}
                     tags={it.tone === 'r' ? <Pill tone="critical">Urgent</Pill> : <Pill tone="warn">After discharge</Pill>}
                     unread
-                    onPress={it.visitId ? () => openRecord(it.visitId!, it.tab) : undefined}
+                    onPress={openAttention(it)}
                   />
                 ))
               ) : (
                 <EmptyState title="Nothing waiting" message="Critical results and results that arrive after discharge show here." />
               )}
             </Group>
-            <Hint style={{ marginTop: 6 }}>Critical results stay here until the result is acted on in the hospital system.</Hint>
+            <Hint style={{ marginTop: 6 }}>Critical results stay here until a doctor acknowledges them. Tap one to acknowledge it or pass it on.</Hint>
           </>
         ) : (
           <>

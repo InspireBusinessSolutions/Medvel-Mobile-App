@@ -99,7 +99,8 @@ export class AuthError extends Error {
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 export type ResultFlag = 'NORMAL' | 'LOW' | 'HIGH' | 'CRITICAL_LOW' | 'CRITICAL_HIGH';
 /** Why this doctor may open the patient: treating doctor, care team, or emergency (break-glass) access. */
-export type PatientRelation = 'treating' | 'care_team' | 'break_glass';
+/** Why this doctor may open the patient. critical_result: they were sent a critical result on this visit. */
+export type PatientRelation = 'treating' | 'care_team' | 'critical_result' | 'break_glass';
 
 export interface DoctorProfile {
   id: string;
@@ -156,6 +157,79 @@ export interface CriticalResult {
   flag: ResultFlag | null;
   normalRange: string | null;
   at: string;
+  /** The alert to open (acknowledge / pass on). Missing on servers before 4.4. */
+  alertId?: string;
+  /** 0 sent, 1 second alert, 2 head of department, 3 duty doctor and medical director. */
+  level?: number;
+  minutesOpen?: number;
+  assignedToMe?: boolean;
+}
+
+export type CriticalStatus = 'OPEN' | 'ACKNOWLEDGED' | 'WITHDRAWN';
+export type CriticalAckKind = 'ACTING' | 'KNOWN_EXPECTED';
+
+/** A critical result sent to this doctor (DA-CRIT-01..03). */
+export interface CriticalAlert {
+  id: string;
+  visitId: string | null;
+  patientName: string;
+  mrn: string | null;
+  age: number | null;
+  gender: Gender | null;
+  ward: string | null;
+  bed: string | null;
+  diagnosis: string | null;
+  inEr: boolean;
+  test: string;
+  value: string;
+  unit: string | null;
+  flag: ResultFlag;
+  normalRange: string | null;
+  releasedAt: string;
+  status: CriticalStatus;
+  level: number;
+  assignedTo: { id: string; name: string };
+  assignedToMe: boolean;
+  /** TREATING, ON_CALL (treating doctor off duty) or REASSIGNED. */
+  routedAs: string;
+  nextEscalationAt: string | null;
+  acknowledged: { by: string; byMe: boolean; at: string; kind: CriticalAckKind; note: string | null } | null;
+  /** Minutes from release to acknowledgement, or to now while open. */
+  minutesOpen: number;
+}
+
+export interface CriticalAlerts {
+  asOf: string;
+  alerts: CriticalAlert[];
+}
+
+export interface CriticalTimelineEvent {
+  id: string;
+  /** RELEASED, NOTIFIED, PUSH_SENT, PUSH_FAILED, CALL_DUE, ESCALATED, ACKNOWLEDGED, REASSIGNED, VALUE_CHANGED, WITHDRAWN, NO_RECIPIENT */
+  kind: string;
+  label: string;
+  level: number;
+  at: string;
+  /** Who it was sent to (NOTIFIED, PUSH_*, CALL_DUE, REASSIGNED). */
+  person: string | null;
+  /** Who did it (ACKNOWLEDGED, REASSIGNED). */
+  by: string | null;
+  note: string | null;
+}
+
+export interface CriticalAlertDetail extends CriticalAlert {
+  /** Earlier values of the same test for this patient, newest first. */
+  previous: { value: string; flag: ResultFlag | null; at: string }[];
+  canAct: boolean;
+  escalation: { secondPushMinutes: number; seniorMinutes: number; dutyDoctorMinutes: number };
+  timeline: CriticalTimelineEvent[];
+}
+
+export interface DoctorOption {
+  id: string;
+  name: string;
+  department: string | null;
+  onDuty: boolean;
 }
 
 export interface ResultAfterDischarge {
@@ -521,6 +595,10 @@ export interface BackendCapabilities {
   deviceList: boolean;
   /** The app can set up an authenticator for a user who has none. */
   authenticatorEnrollment: boolean;
+  /** Critical results can be acknowledged and passed on in the app (4.4). */
+  criticalWorkflow: boolean;
+  /** The phone can be registered for push alerts. */
+  pushAlerts: boolean;
 }
 
 export interface Backend {
@@ -582,4 +660,18 @@ export interface Backend {
   emergencySearch(query: string): Promise<EmergencyMatch[]>;
   /** Emergency access to a patient not under this doctor: reason required, time-limited, logged. */
   openBreakGlass(visitId: string, reason: string): Promise<{ expiresAt: string }>;
+
+  /** Critical results sent to me: open first, then the last 48 hours. */
+  listCriticalResults(): Promise<CriticalAlerts>;
+  /** One critical result with earlier values and who was told when. Opening it is logged. */
+  getCriticalResult(alertId: string): Promise<CriticalAlertDetail>;
+  /** Stops the escalation. KNOWN_EXPECTED needs a reason and quietens repeats of the same test for 24 hours. */
+  acknowledgeCriticalResult(alertId: string, kind: CriticalAckKind, note?: string): Promise<CriticalAlertDetail>;
+  /** "Not my patient": passes it to another doctor and restarts the clock. */
+  reassignCriticalResult(alertId: string, toDoctorId: string, reason: string): Promise<CriticalAlertDetail>;
+  /** Doctors to pass a result to, on duty first. */
+  listDoctors(query: string): Promise<DoctorOption[]>;
+  /** Registers this phone's push token for alerts (tied to the signed-in session). */
+  registerPushDevice(deviceId: string, platform: 'android' | 'ios', token: string): Promise<void>;
+  unregisterPushDevice(deviceId: string): Promise<void>;
 }

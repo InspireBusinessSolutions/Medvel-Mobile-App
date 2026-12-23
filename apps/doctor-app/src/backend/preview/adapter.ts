@@ -9,6 +9,8 @@ import {
   AuthError,
   type Backend,
   type ChangeEvent,
+  type CriticalAlert,
+  type CriticalAlertDetail,
   type DayView,
   type DoctorHome,
   type ErCase,
@@ -280,7 +282,7 @@ const home = (): DoctorHome => ({
     billed: { value: 84200, compareValue: 77900, unavailable: null },
   },
   needsAttention: {
-    criticalResults: [{ id: 'c1', visitId: 'p2', patientName: 'Lakshmi Devi', bed: 'ICU-4', test: 'Potassium', value: '6.4', unit: 'mmol/L', flag: 'CRITICAL_HIGH', normalRange: '3.5–5.1', at: ago(28 * MIN) }],
+    criticalResults: CRITICAL.status === 'OPEN' ? [{ id: CRITICAL.id, alertId: CRITICAL.id, visitId: 'p2', patientName: 'Lakshmi Devi', bed: 'ICU-4', test: 'Potassium', value: '6.4', unit: 'mmol/L', flag: 'CRITICAL_HIGH', normalRange: '3.5–5.1', at: CRITICAL.releasedAt, level: CRITICAL.level, minutesOpen: 28, assignedToMe: true }] : [],
     resultsAfterDischarge: [{ id: 'd1', visitId: 'p1', patientName: 'Arun Joshi', test: 'Blood culture', value: 'Growth', unit: null, flag: 'HIGH', at: ago(3 * HOUR), dischargedAt: ago(8 * DAY) }],
   },
   work: {
@@ -292,6 +294,57 @@ const home = (): DoctorHome => ({
   },
 });
 
+/** The prototype's critical potassium (crit:p2): open, escalated to the HOD at 20 minutes. */
+const CRITICAL: CriticalAlert = {
+  id: 'crit-p2',
+  visitId: 'p2',
+  patientName: 'Lakshmi Devi',
+  mrn: 'MV-204533',
+  age: 71,
+  gender: 'FEMALE',
+  ward: 'Medical ICU',
+  bed: 'ICU-4',
+  diagnosis: 'CKD 4 with fluid overload',
+  inEr: false,
+  test: 'Potassium',
+  value: '6.4',
+  unit: 'mmol/L',
+  flag: 'CRITICAL_HIGH',
+  normalRange: '3.5–5.1',
+  releasedAt: ago(28 * MIN),
+  status: 'OPEN',
+  level: 2,
+  assignedTo: { id: 'u-preview', name: DOCTOR },
+  assignedToMe: true,
+  routedAs: 'TREATING',
+  nextEscalationAt: ahead(2 * MIN),
+  acknowledged: null,
+  minutesOpen: 28,
+};
+const critTimeline = (): CriticalAlertDetail['timeline'] => {
+  const t0 = Date.parse(CRITICAL.releasedAt);
+  const at = (m: number) => new Date(t0 + m * MIN).toISOString();
+  const ev = (id: string, kind: string, label: string, level: number, m: number, person: string | null, note: string | null, by: string | null = null) => ({ id, kind, label, level, at: at(m), person, by, note });
+  const rows = [
+    ev('e1', 'RELEASED', 'Result released by the lab', 0, 0, null, 'Potassium 6.4 mmol/L'),
+    ev('e2', 'NOTIFIED', 'Alert sent', 0, 0, DOCTOR, 'Treating doctor'),
+    ev('e3', 'PUSH_SENT', 'Delivered to phone', 0, 0, DOCTOR, '1 phone'),
+    ev('e4', 'ESCALATED', 'Escalated', 1, 10, null, 'Not acknowledged in 10 minutes: second alert and phone call'),
+    ev('e5', 'CALL_DUE', 'Phone call needed', 1, 10, DOCTOR, 'Phone call needed: no automatic call service is set up yet (D-11). Ward to phone.'),
+    ev('e6', 'ESCALATED', 'Escalated', 2, 20, null, 'Not acknowledged in 20 minutes: head of department (General Medicine)'),
+    ev('e7', 'NOTIFIED', 'Alert sent', 2, 20, 'Dr. Anita Das', 'Head of department'),
+  ];
+  if (CRITICAL.acknowledged) rows.push(ev('e8', 'ACKNOWLEDGED', 'Acknowledged', CRITICAL.level, CRITICAL.minutesOpen, null, CRITICAL.acknowledged.note, DOCTOR));
+  return rows;
+};
+const critDetail = (): CriticalAlertDetail => ({
+  ...CRITICAL,
+  previous: [{ value: '5.6', flag: 'HIGH', at: ago(DAY) }, { value: '5.1', flag: 'NORMAL', at: ago(2 * DAY) }],
+  canAct: CRITICAL.status === 'OPEN',
+  escalation: { secondPushMinutes: 10, seniorMinutes: 20, dutyDoctorMinutes: 30 },
+  timeline: critTimeline(),
+});
+
 export function createPreviewBackend(): Backend {
   const user = { id: 'u-preview', name: DOCTOR, role: 'DOCTOR', roleLabel: 'Doctor', branchName: 'Main branch', departmentName: 'General Medicine' };
   const organization = { id: 'org-preview', name: 'MedVel Hospitals', code: 'preview' };
@@ -300,7 +353,7 @@ export function createPreviewBackend(): Backend {
     id: 'preview',
     displayName: 'MedVel',
     organizationLabel: 'Hospital code',
-    capabilities: { deviceList: true, authenticatorEnrollment: false },
+    capabilities: { deviceList: true, authenticatorEnrollment: false, criticalWorkflow: true, pushAlerts: false },
     async signIn(c) {
       if (!c.password) throw new AuthError('invalid_credentials', 'Enter any password (preview).');
       return wait(grant());
@@ -361,5 +414,25 @@ export function createPreviewBackend(): Backend {
     addProgressNote: async () => undefined,
     emergencySearch: async () => wait([]),
     openBreakGlass: async () => wait({ expiresAt: ahead(12 * HOUR) }),
+    listCriticalResults: async () => wait({ asOf: new Date().toISOString(), alerts: [{ ...CRITICAL }] }),
+    getCriticalResult: async () => wait(critDetail()),
+    acknowledgeCriticalResult: async (_id, kind, note) => {
+      Object.assign(CRITICAL, { status: 'ACKNOWLEDGED', nextEscalationAt: null, acknowledged: { by: DOCTOR, byMe: true, at: new Date().toISOString(), kind, note: note?.trim() || null } });
+      return wait(critDetail());
+    },
+    reassignCriticalResult: async (_id, toDoctorId) => {
+      Object.assign(CRITICAL, { assignedTo: { id: toDoctorId, name: 'Dr. Kiran' }, assignedToMe: false, routedAs: 'REASSIGNED', level: 0 });
+      return wait(critDetail());
+    },
+    listDoctors: async (q) =>
+      wait(
+        [
+          { id: 'd-kiran', name: 'Dr. Kiran', department: 'Medical ICU', onDuty: true },
+          { id: 'd-vikram', name: 'Dr. Vikram Reddy', department: 'General Medicine', onDuty: true },
+          { id: 'd-anita', name: 'Dr. Anita Das', department: 'General Medicine', onDuty: false },
+        ].filter((d) => d.name.toLowerCase().includes(q.toLowerCase())),
+      ),
+    registerPushDevice: async () => undefined,
+    unregisterPushDevice: async () => undefined,
   };
 }

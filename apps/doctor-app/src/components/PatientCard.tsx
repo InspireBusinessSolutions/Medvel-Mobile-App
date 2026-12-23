@@ -47,6 +47,7 @@ export function PatientCard({ p, news, last, onPress }: { p: PatientRow; news?: 
           {p.allergies ? <Pc2 tone="r">Allergy</Pc2> : null}
           {p.relation === 'care_team' ? <Pc2 tone="v">Care team</Pc2> : null}
           {p.relation === 'break_glass' ? <Pc2 tone="r">Emergency access</Pc2> : null}
+          {p.relation === 'critical_result' ? <Pc2 tone="r">Critical result sent to you</Pc2> : null}
         </View>
         {latest ? (
           <Text style={[s.news, { color: critical ? colors.danger : colors.warnText }]} numberOfLines={2}>

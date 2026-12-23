@@ -1,3 +1,5 @@
+import { router } from 'expo-router';
+
 import type { ChangeEvent, ChangeKind, DoctorHome, PatientRow } from '@/backend/types';
 import type { IconName } from '@/components/ui/Icon';
 import { flagLabel, when } from '@/lib/clinical';
@@ -13,7 +15,18 @@ export interface AttentionItem {
   at: string;
   visitId: string | null;
   tab: string;
+  /** A critical result alert to open (acknowledge / pass on); otherwise the record opens. */
+  alertId?: string;
 }
+
+/** Where tapping a "needs you" item goes: the critical result screen, else the patient's record. */
+export function openAttention(it: AttentionItem): (() => void) | undefined {
+  if (it.alertId) return () => router.push({ pathname: '/critical/[alertId]', params: { alertId: it.alertId! } });
+  if (it.visitId) return () => router.push({ pathname: '/patient/[visitId]', params: { visitId: it.visitId!, tab: it.tab } });
+  return undefined;
+}
+
+const ESCALATED = ['', 'second alert sent', 'escalated to head of department', 'escalated to duty doctor'];
 
 /** Critical results first, then results that arrived after discharge (DA-HOME-03). */
 export function attentionItems(h: DoctorHome | null): AttentionItem[] {
@@ -25,10 +38,20 @@ export function attentionItems(h: DoctorHome | null): AttentionItem[] {
       tone: 'r' as const,
       label: 'CRITICAL RESULT',
       title: `${r.test} ${value(r.value, r.unit)} · ${r.patientName}`,
-      detail: [flagLabel(r.flag), r.bed ? `Bed ${r.bed}` : null, r.normalRange ? `normal ${r.normalRange}` : null, when(r.at)].filter(Boolean).join(' · '),
+      detail: [
+        flagLabel(r.flag),
+        r.bed ? `Bed ${r.bed}` : null,
+        r.minutesOpen != null ? `not acknowledged for ${r.minutesOpen} min` : r.normalRange ? `normal ${r.normalRange}` : null,
+        r.level ? ESCALATED[r.level] : null,
+        r.assignedToMe === false ? 'with another doctor' : null,
+        when(r.at),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       at: r.at,
       visitId: r.visitId,
       tab: 'labs',
+      alertId: r.alertId,
     })),
     ...h.needsAttention.resultsAfterDischarge.map((r) => ({
       id: `d:${r.id}`,
