@@ -14,20 +14,21 @@ export interface CacheOwner {
 }
 
 export interface CacheEntry<T> {
-  v: 1;
+  /** Raise when a screen's data changes shape, so a copy saved by an older version is not used. */
+  v: 4;
   owner: CacheOwner;
   savedAt: number;
   data: T;
 }
 
 export function makeCacheEntry<T>(owner: CacheOwner, data: T, now: number): CacheEntry<T> {
-  return { v: 1, owner, savedAt: now, data };
+  return { v: 4, owner, savedAt: now, data };
 }
 
 export function isCacheUsable(entry: unknown, owner: CacheOwner, now: number, maxAgeMs = CACHE_MAX_AGE_MS): entry is CacheEntry<unknown> {
   if (!entry || typeof entry !== 'object') return false;
   const e = entry as Partial<CacheEntry<unknown>>;
-  if (e.v !== 1 || typeof e.savedAt !== 'number' || !e.owner) return false;
+  if (e.v !== 4 || typeof e.savedAt !== 'number' || !e.owner) return false;
   if (e.owner.userId !== owner.userId || e.owner.organizationId !== owner.organizationId) return false;
   if (e.savedAt > now + 60_000) return false;
   return now - e.savedAt < maxAgeMs;

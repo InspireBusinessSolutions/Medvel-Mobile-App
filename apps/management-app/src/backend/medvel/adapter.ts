@@ -61,6 +61,8 @@ import {
   toDiagnosticsReport,
   toPharmacyReport,
   toReferralsReport,
+  toCriticalResultsReport,
+  toInsuranceAnswersReport,
   toFeedbackReport,
   toAgeingReport,
   toMonthTargets,
@@ -68,6 +70,7 @@ import {
   type MedvelDiagnosticsDto,
   type MedvelPharmacyDto,
   type MedvelReferralsDto,
+  type MedvelCriticalResultsDto, MedvelInsuranceAnswersDto,
   type MedvelFeedbackDto,
   type MedvelAgeingDto,
   type MedvelMonthTargetsDto,
@@ -305,6 +308,12 @@ export function createMedvelBackend({
     },
     async getReferrals(q) {
       return toReferralsReport(await http.request<MedvelReferralsDto>('/management/insights/referrals', { query: servicesQuery(q) }));
+    },
+    async getCriticalResults(q) {
+      return toCriticalResultsReport(await http.request<MedvelCriticalResultsDto>('/management/insights/critical-results', { query: servicesQuery(q) }));
+    },
+    async getInsuranceAnswers(q) {
+      return toInsuranceAnswersReport(await http.request<MedvelInsuranceAnswersDto>('/management/insights/insurance-answers', { query: servicesQuery(q) }));
     },
     async getFeedback(q) {
       return toFeedbackReport(await http.request<MedvelFeedbackDto>('/management/insights/feedback', { query: servicesQuery(q) }));

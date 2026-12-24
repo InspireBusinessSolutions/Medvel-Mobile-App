@@ -21,8 +21,11 @@ export const PATIENT_DATA_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FILE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** Most entries kept; the oldest go first. */
 const MAX_ENTRIES = 150;
-/** Keys that hold no patient data and outlive the 24-hour limit. */
-const LONG_LIVED = new Set(['seen']);
+/**
+ * Keys that outlive the 24-hour limit: the last-looked times (no patient data), and
+ * chat messages not sent yet, which must not vanish because the phone was offline.
+ */
+const LONG_LIVED = new Set(['seen', 'chat-outbox']);
 
 interface Item {
   savedAt: number;

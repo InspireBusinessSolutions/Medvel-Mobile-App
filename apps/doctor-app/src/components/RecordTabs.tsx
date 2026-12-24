@@ -1,21 +1,29 @@
 import { router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
-import type { ChangeEvent, LabTest, Medicine, RecordSummary, ResultFlag, VitalsRow } from '@/backend/types';
-import { Button, Card, EmptyState, Icon, ListRow, LoadError, Notice, SectionTitle, Updated, page, type IconName } from '@/components/ui';
+import type { ChangeEvent, ClinicalTemplates, LabTest, Medicine, NewsSettingsInput, RecordSummary, ResultFlag, VisitFollowUp, VitalsRow } from '@/backend/types';
+import { InsuranceCard } from '@/components/InsuranceCard';
+import { NewsCard } from '@/components/News';
+import { ReferralCard } from '@/components/ReferralCard';
+import { followUpKey } from '@/components/FollowUpTab';
+import { OperationsCard } from '@/components/OperationsCard';
+import { TabBody } from '@/components/TabBody';
+import { HomeReadings, VitalTrend } from '@/components/VitalTrend';
+import { Button, Card, EmptyState, Icon, ListRow, Notice, SectionTitle, type IconName } from '@/components/ui';
 import { CHANGE_KIND, changeTone } from '@/data/attention';
 import { clockOf } from '@/lib/work';
 import { TrendChart, parseRange } from '@/components/ui/Chart';
-import { Skeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Text';
-import { openDocument } from '@/data/openDocument';
+import { openDocument, openRadiologyImage } from '@/data/openDocument';
+import { useAi } from '@/data/useAi';
 import { useCachedLoad, type CachedLoad } from '@/data/useCachedLoad';
-import { day, fileSize, flagLabel, isCritical, vitalOut, when } from '@/lib/clinical';
+import { sectionText, sheetSections } from '@/lib/caseSheet';
+import { day, fileSize, flagLabel, isCritical, vitalOut, when, timesOf } from '@/lib/clinical';
 import { useSession } from '@/session/SessionProvider';
 import { colors, font } from '@/theme';
 
-export type RecordTab = 'summary' | 'labs' | 'vitals' | 'medicines' | 'notes' | 'radiology' | 'documents' | 'visits';
+export type RecordTab = 'summary' | 'labs' | 'vitals' | 'medicines' | 'notes' | 'radiology' | 'documents' | 'visits' | 'chats' | 'consults' | 'externalUpdates' | 'followUp';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "18 Dec" for chart labels. */
@@ -23,28 +31,6 @@ const shortDay = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 };
-
-/** Scroll area for one tab: skeleton first, saved copy offline, pull to reload. */
-function TabBody<T>({ load, label, children }: { load: CachedLoad<T>; label: string; children: (data: T) => ReactNode }) {
-  const { status } = useSession();
-  return (
-    <ScrollView contentContainerStyle={page.content} refreshControl={<RefreshControl refreshing={load.pulling} onRefresh={() => load.reload(true)} tintColor={colors.brand} />}>
-      {load.loading && load.data == null ? (
-        <Skeleton variant="details" label={`Loading ${label}`} />
-      ) : load.data != null ? (
-        <>
-          {load.error ? <LoadError error={load.error} onRetry={() => void load.reload()} hasData /> : null}
-          {children(load.data)}
-          <View style={{ alignItems: 'center' }}>
-            <Updated at={load.updatedAt} offline={load.fromCache && status === 'offline'} />
-          </View>
-        </>
-      ) : load.error ? (
-        <LoadError error={load.error} onRetry={() => void load.reload()} hasData={false} />
-      ) : null}
-    </ScrollView>
-  );
-}
 
 /** `.edl` label with its value underneath. */
 function Field({ label, value, danger }: { label: string; value: string | null | undefined; danger?: boolean }) {
@@ -58,8 +44,8 @@ function Field({ label, value, danger }: { label: string; value: string | null |
 }
 
 /** `.dz`: a small status chip (doses, vitals). */
-function Dz({ children, tone }: { children: string; tone?: 'ok' | 'due' | 'miss' }) {
-  const c = tone === 'ok' ? [colors.brandSoft, colors.brand] : tone === 'due' ? [colors.infoSoft, colors.info] : tone === 'miss' ? [colors.dangerSoft, colors.danger] : [colors.subtle, '#475569'];
+function Dz({ children, tone }: { children: string; tone?: 'ok' | 'due' | 'miss' | 'late' }) {
+  const c = tone === 'ok' ? [colors.brandSoft, colors.brand] : tone === 'due' ? [colors.infoSoft, colors.info] : tone === 'miss' ? [colors.dangerSoft, colors.danger] : tone === 'late' ? [colors.warnSoft, colors.warnDeep] : [colors.subtle, '#475569'];
   return (
     <View style={[s.dz, { backgroundColor: c[0] }]}>
       <Text style={[s.dzText, { color: c[1] }]}>{children}</Text>
@@ -91,6 +77,9 @@ function StatusDot({ icon, tone }: { icon: IconName; tone: 'wait' | 'ok' | 'blk'
 // ---------- Summary ----------
 
 export function SummaryTab({ record, onTab, news = [], lastLooked = null }: { record: CachedLoad<RecordSummary>; onTab: (t: RecordTab) => void; news?: ChangeEvent[]; lastLooked?: string | null }) {
+  const { backend } = useSession();
+  const templates = useCachedLoad<ClinicalTemplates>('templates', () => backend.getTemplates());
+  const ai = useAi();
   return (
     <TabBody load={record} label="summary">
       {(r) => (
@@ -108,8 +97,17 @@ export function SummaryTab({ record, onTab, news = [], lastLooked = null }: { re
           ) : null}
 
           <View style={s.qa}>
+            {r.editable ? <QuickAction icon="zap" label="Quick note" onPress={() => router.push({ pathname: '/note/[visitId]', params: { visitId: r.visitId, kind: 'quick' } })} /> : null}
             {r.editable ? <QuickAction icon="edit" label="Progress note" onPress={() => router.push({ pathname: '/note/[visitId]', params: { visitId: r.visitId } })} /> : null}
             {r.editable ? <QuickAction icon="doc" label="Case sheet" onPress={() => router.push({ pathname: '/case-sheet/[visitId]', params: { visitId: r.visitId } })} /> : null}
+            {r.editable ? <QuickAction icon="pill" label="Prescribe" onPress={() => router.push({ pathname: '/prescribe/[visitId]', params: { visitId: r.visitId } })} /> : null}
+            {r.type === 'IPD' || r.editable ? <QuickAction icon="send" label={r.type === 'IPD' ? 'Orders' : 'Order tests'} onPress={() => router.push({ pathname: '/nurse-orders/[visitId]', params: { visitId: r.visitId } })} /> : null}
+            {r.type === 'IPD' ? <QuickAction icon="bed" label="Discharge" onPress={() => router.push({ pathname: '/discharge/[visitId]', params: { visitId: r.visitId } })} /> : null}
+            <QuickAction icon="spark" label="One-page summary" onPress={() => router.push({ pathname: '/overview/[visitId]', params: { visitId: r.visitId } })} />
+            {ai.scribe && r.editable ? <QuickAction icon="mic" label="Record the consultation" onPress={() => router.push({ pathname: '/scribe/[visitId]', params: { visitId: r.visitId } })} /> : null}
+            <QuickAction icon="cal" label="Set a review" onPress={() => router.push({ pathname: '/review/[visitId]', params: { visitId: r.visitId } })} />
+            <QuickAction icon="clip" label="Care plan" onPress={() => router.push({ pathname: '/care-plan/[visitId]', params: { visitId: r.visitId } })} />
+            <QuickAction icon="stet" label="Specialty" onPress={() => router.push({ pathname: '/specialty/[visitId]', params: { visitId: r.visitId } })} />
             <QuickAction icon="rep" label="Compare visits" onPress={() => router.push({ pathname: '/compare/[visitId]', params: { visitId: r.visitId } })} />
             <QuickAction icon="flask" label="Results" onPress={() => onTab('labs')} />
             <QuickAction icon="pill" label="Medicines" onPress={() => onTab('medicines')} />
@@ -129,10 +127,12 @@ export function SummaryTab({ record, onTab, news = [], lastLooked = null }: { re
             <Field label="Diagnosis" value={r.diagnosis} />
             <Field label="Chronic conditions" value={r.chronicConditions} />
             <Field label="Blood group" value={r.bloodGroup} />
-            <Field label="Payer" value={r.payer} />
             <Field label="Admitted" value={`${when(r.admittedAt)}${r.type === 'IPD' && r.status === 'ACTIVE' ? ` · day ${r.dayOfStay}` : ''}`} />
             <Field label="Discharged" value={r.dischargedAt ? when(r.dischargedAt) : null} />
           </Card>
+
+          <InsuranceCard r={r} />
+          <ReferralCard visitId={r.visitId} />
 
           <Card style={{ gap: 12 }}>
             <SectionTitle
@@ -148,10 +148,7 @@ export function SummaryTab({ record, onTab, news = [], lastLooked = null }: { re
             </SectionTitle>
             {r.caseSheet ? (
               <>
-                <Field label="History of present illness" value={r.caseSheet.historyOfPresentIllness} />
-                <Field label="Examination" value={r.caseSheet.examinationFindings} />
-                <Field label="Diagnosis" value={r.caseSheet.diagnosis} />
-                <Field label="Plan" value={r.caseSheet.treatmentPlan} />
+                {sheetSections(templates.data?.caseSheet, r.caseSheet).map((x) => <Field key={x.key} label={x.label} value={sectionText(r.caseSheet, x.key)} />)}
                 <Text style={s.small}>{`${r.caseSheet.doctorName} · ${when(r.caseSheet.updatedAt)}`}</Text>
               </>
             ) : (
@@ -165,8 +162,8 @@ export function SummaryTab({ record, onTab, news = [], lastLooked = null }: { re
               <Text style={s.text}>{r.treatingDoctor}</Text>
               <Text style={s.amtRight}>Treating</Text>
             </View>
-            {r.careTeam.map((m, i) => (
-              <View key={i} style={[s.amt, i === r.careTeam.length - 1 && { borderBottomWidth: 0 }]}>
+            {r.careTeam.filter((m) => m.name !== r.treatingDoctor).map((m, i, team) => (
+              <View key={i} style={[s.amt, i === team.length - 1 && { borderBottomWidth: 0 }]}>
                 <Text style={s.text}>{m.name}</Text>
                 <Text style={s.amtRight}>{m.role}</Text>
               </View>
@@ -188,12 +185,17 @@ function QuickAction({ icon, label, onPress }: { icon: IconName; label: string; 
   );
 }
 
-function VitalChips({ v }: { v: VitalsRow }) {
+const ALERTNESS: Record<string, string> = { ALERT: 'Alert', NEW_CONFUSION: 'New confusion', VOICE: 'Responds to voice', PAIN: 'Responds to pain', UNRESPONSIVE: 'Unresponsive' };
+
+export function VitalChips({ v }: { v: Omit<VitalsRow, 'weightKg'> & { weightKg?: number | null } }) {
   const items: { k: string; label: string; out: boolean }[] = [];
   if (v.bpSystolic != null && v.bpDiastolic != null) items.push({ k: 'bp', label: `BP ${v.bpSystolic}/${v.bpDiastolic}`, out: vitalOut('bpSystolic', v.bpSystolic) || vitalOut('bpDiastolic', v.bpDiastolic) });
   if (v.pulse != null) items.push({ k: 'hr', label: `Pulse ${v.pulse}`, out: vitalOut('pulse', v.pulse) });
   if (v.temperatureC != null) items.push({ k: 't', label: `${v.temperatureC.toFixed(1)} °C`, out: vitalOut('temperatureC', v.temperatureC) });
   if (v.spo2 != null) items.push({ k: 'o2', label: `SpO₂ ${v.spo2}%`, out: vitalOut('spo2', v.spo2) });
+  if (v.respiratoryRate != null) items.push({ k: 'rr', label: `RR ${v.respiratoryRate}`, out: false });
+  if (v.oxygenSupplemental != null) items.push({ k: 'air', label: v.oxygenSupplemental ? 'On oxygen' : 'Room air', out: v.oxygenSupplemental });
+  if (v.consciousness) items.push({ k: 'acvpu', label: ALERTNESS[v.consciousness] ?? v.consciousness, out: v.consciousness !== 'ALERT' });
   if (v.weightKg != null) items.push({ k: 'w', label: `${v.weightKg} kg`, out: false });
   return (
     <View style={s.wrap}>
@@ -208,48 +210,30 @@ function VitalChips({ v }: { v: VitalsRow }) {
 
 // ---------- Vitals ----------
 
-const VITALS: { key: 'pulse' | 'spo2' | 'temperatureC' | 'bpSystolic'; label: string }[] = [
-  { key: 'pulse', label: 'Pulse' },
-  { key: 'spo2', label: 'SpO₂' },
-  { key: 'temperatureC', label: 'Temp' },
-  { key: 'bpSystolic', label: 'Systolic BP' },
-];
-
-export function VitalsTab({ visitId }: { visitId: string }) {
+export function VitalsTab({ visitId, record, onNews }: { visitId: string; record?: RecordSummary | null; onNews?: (input: NewsSettingsInput) => Promise<void> }) {
   const { backend } = useSession();
   const load = useCachedLoad(`p:${visitId}:vitals`, () => backend.getVitals(visitId));
-  const [metric, setMetric] = useState<(typeof VITALS)[number]['key']>('pulse');
+  const followUp = useCachedLoad<VisitFollowUp>(followUpKey(visitId), () => backend.getVisitFollowUp(visitId));
   return (
     <TabBody load={load} label="vitals">
       {(rows) => {
+        const score = record?.news ? <NewsCard n={record.news} gender={record.gender} onChange={onNews} /> : null;
+        const home = <HomeReadings readings={followUp.data?.readings ?? []} />;
         if (rows.length === 0)
           return (
-            <Card>
-              <EmptyState icon="pulse" title="No vitals recorded" />
-            </Card>
+            <>
+              {score}
+              {home}
+              <Card>
+                <EmptyState icon="pulse" title="No vitals recorded" />
+              </Card>
+            </>
           );
-        // rows are newest first; the chart reads left to right, oldest first.
-        const series = rows
-          .filter((r) => r[metric] != null)
-          .slice(0, 8)
-          .reverse();
         return (
           <>
-            {rows.length > 1 ? (
-              <Card>
-                <SectionTitle inCard right={`Last ${series.length}`}>
-                  Trend
-                </SectionTitle>
-                <View style={s.mchips}>
-                  {VITALS.map((m) => (
-                    <Pressable key={m.key} onPress={() => setMetric(m.key)} accessibilityRole="button" accessibilityState={{ selected: metric === m.key }} style={[s.mchip, metric === m.key && s.mchipOn]}>
-                      <Text style={[s.mchipText, metric === m.key && { color: '#fff' }]}>{m.label}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-                {series.length ? <TrendChart values={series.map((r) => r[metric] as number)} labels={series.map((r) => shortDay(r.recordedAt))} label={`${metric} trend`} /> : <Text style={s.muted}>Not recorded in these readings.</Text>}
-              </Card>
-            ) : null}
+            {score}
+            {home}
+            {rows.length > 1 ? <VitalTrend rows={rows} /> : null}
             <Card style={{ paddingVertical: 8 }}>
               <SectionTitle inCard>Readings</SectionTitle>
               {rows.map((v, i) => (
@@ -278,14 +262,14 @@ export function LabsTab({ visitId }: { visitId: string }) {
           {labs.pending.length ? (
             <Card style={{ paddingBottom: 6 }}>
               <SectionTitle inCard right={String(labs.pending.length)}>
-                Results pending
+                Ordered, not reported
               </SectionTitle>
               {labs.pending.map((p, i) => (
                 <View key={`${p.orderId}-${p.test}`} style={[s.ck2, i === labs.pending.length - 1 && { borderBottomWidth: 0 }]}>
-                  <StatusDot icon="clock" tone={p.daysPending >= 2 ? 'blk' : 'wait'} />
+                  <StatusDot icon={p.kind === 'RADIOLOGY' ? 'img' : 'clock'} tone={p.daysPending >= 2 ? 'blk' : 'wait'} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.text}>{p.test}</Text>
-                    <Text style={s.small}>{`Ordered ${when(p.orderedAt)} · ${p.daysPending ? `waiting ${p.daysPending} day${p.daysPending === 1 ? '' : 's'}` : 'today'}`}</Text>
+                    <Text style={s.small}>{`${p.stage ? `${p.stage} · ` : ''}Ordered ${when(p.orderedAt)} · ${p.daysPending ? `waiting ${p.daysPending} day${p.daysPending === 1 ? '' : 's'}` : 'today'}`}</Text>
                   </View>
                 </View>
               ))}
@@ -349,34 +333,52 @@ export function RadiologyTab({ visitId }: { visitId: string }) {
   const { backend } = useSession();
   const load = useCachedLoad(`p:${visitId}:radiology`, () => backend.getRadiology(visitId));
   const [open, setOpen] = useState<string | null>(null);
+  const [openingImage, setOpeningImage] = useState<string | null>(null);
   return (
     <TabBody load={load} label="radiology">
       {(studies) => (
         <Card style={{ paddingBottom: 6 }}>
           <SectionTitle inCard>Radiology</SectionTitle>
           {studies.length === 0 ? (
-            <EmptyState icon="img" title="No radiology for this visit" />
+            <EmptyState icon="img" title="No radiology in the last year" />
           ) : (
             studies.map((r, i) => (
-              <Pressable key={r.id} onPress={() => setOpen(open === r.id ? null : r.id)} accessibilityRole="button" accessibilityState={{ expanded: open === r.id }} style={[s.lab3, i === studies.length - 1 && { borderBottomWidth: 0 }]}>
+              <View key={r.id} style={[s.lab3, i === studies.length - 1 && { borderBottomWidth: 0 }]}>
+                <Pressable onPress={() => setOpen(open === r.id ? null : r.id)} accessibilityRole="button" accessibilityState={{ expanded: open === r.id }}>
                 <View style={s.lab3Top}>
                   <Text style={s.lab3Name}>{r.title ?? `${r.modality} ${r.bodyPart}`}</Text>
                   <Dz tone={r.reportedAt ? 'ok' : 'due'}>{r.reportedAt ? 'Reported' : r.status.replace(/_/g, ' ').toLowerCase()}</Dz>
                   <Icon name="img" color={colors.brand} size={18} />
                 </View>
-                <Text style={s.small}>{[r.studyNumber, `ordered ${when(r.orderedAt)}`, r.reportedAt ? `reported ${when(r.reportedAt)}` : null, r.imageCount ? `${r.imageCount} image${r.imageCount === 1 ? '' : 's'} on the hospital system` : null].filter(Boolean).join(' · ')}</Text>
+                <Text style={s.small}>{[r.studyNumber, r.thisVisit === false ? 'earlier visit' : null, `ordered ${when(r.orderedAt)}`, r.reportedAt ? `reported ${when(r.reportedAt)}` : null, r.imageCount ? `${r.imageCount} image${r.imageCount === 1 ? '' : 's'} on the hospital system` : null].filter(Boolean).join(' · ')}</Text>
                 {r.impression && open !== r.id ? (
                   <Text style={[s.text, { marginTop: 4 }]} numberOfLines={2}>
                     {r.impression}
                   </Text>
                 ) : null}
+                </Pressable>
                 {open === r.id ? (
                   <View style={{ gap: 10, marginTop: 8 }}>
                     <Field label="Impression" value={r.impression} />
                     <Field label="Findings" value={r.findings} />
+                    <Button size="small" label={r.imageCount ? `View images (${r.imageCount})` : 'Look for images in the PACS'} kind={r.imageCount ? 'primary' : 'secondary'} icon="img" onPress={() => router.push({ pathname: '/study/[orderId]', params: { orderId: r.id, visitId } })} />
+                    {r.images?.filter((image) => image.mimeType === 'application/pdf').map((image) => (
+                      <Pressable
+                        key={image.id}
+                        accessibilityRole="button"
+                        onPress={async () => {
+                          setOpeningImage(image.id);
+                          try { await openRadiologyImage(r.id, image); }
+                          catch (error) { Alert.alert('Could not open the file', error instanceof Error ? error.message : 'Try again.'); }
+                          finally { setOpeningImage(null); }
+                        }}
+                        style={{ minHeight: 42, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.brandSoft }}>
+                        <Text style={s.link}>{openingImage === image.id ? 'Opening…' : `Open PDF · ${image.fileName}`}</Text>
+                      </Pressable>
+                    ))}
                   </View>
                 ) : null}
-              </Pressable>
+              </View>
             ))
           )}
         </Card>
@@ -404,6 +406,13 @@ export function MedicinesTab({ visitId }: { visitId: string }) {
   );
 }
 
+const DOSE = {
+  GIVEN: { label: 'Given', tone: 'ok' },
+  MISSED: { label: 'Missed', tone: 'miss' },
+  HELD: { label: 'Held', tone: undefined },
+  DUE: { label: 'Due', tone: 'due' },
+  NOT_CHARTED: { label: 'Not charted', tone: 'late' },
+} as const;
 const SLOT: Record<string, string> = { MORNING: 'Morn', AFTERNOON: 'Aft', EVENING: 'Eve', NIGHT: 'Night' };
 
 /** `.med`: name, dose line and the latest doses as chips; tap for two weeks. */
@@ -414,13 +423,19 @@ function MedicineRow({ m, last }: { m: Medicine; last: boolean }) {
     <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${m.drugName} ${m.dosage}, ${m.frequency}; given ${m.given}, missed ${m.missed}, held ${m.held}`} style={[s.med, last && { borderBottomWidth: 0 }]}>
       <View style={s.medTop}>
         <Text style={s.medName}>{`${m.drugName} ${m.dosage}`}</Text>
-        {m.missed ? <Dz tone="miss">{`Missed ${m.missed}`}</Dz> : m.held ? <Dz>{`Held ${m.held}`}</Dz> : null}
+        {m.stoppedAt ? <Dz tone="miss">Stopped</Dz> : null}
+        {m.missed ? <Dz tone="miss">{`Missed ${m.missed}`}</Dz> : null}
+        {m.notCharted ? <Dz tone="late">{`Not charted ${m.notCharted}`}</Dz> : null}
+        {m.held ? <Dz>{`Held ${m.held}`}</Dz> : null}
       </View>
-      <Text style={s.small}>{[m.frequency, `${m.durationDays} days`, `from ${day(m.startedAt)}`, m.instructions].filter(Boolean).join(' · ')}</Text>
+      <Text style={s.small}>{[timesOf(m.frequency), `${m.durationDays} days`, `from ${day(m.startedAt)}`, m.stoppedAt ? `stopped ${when(m.stoppedAt)}${m.stopReason ? `: ${m.stopReason}` : ''}` : null, m.instructions].filter(Boolean).join(' · ')}</Text>
       {doses.length ? (
-        <View style={[s.wrap, { marginTop: 6 }]}>
+        <View style={{ marginTop: 6, gap: 5 }}>
           {doses.map((d, i) => (
-            <Dz key={i} tone={d.status === 'GIVEN' ? 'ok' : 'miss'}>{`${shortDay(d.date)} ${SLOT[d.slot] ?? d.slot} ${d.status === 'GIVEN' ? '✓' : d.status === 'MISSED' ? 'missed' : 'held'}`}</Dz>
+            <View key={`${d.date}-${d.slot}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Dz tone={DOSE[d.status].tone}>{DOSE[d.status].label}</Dz>
+              <Text style={s.small}>{`${shortDay(d.date)} ${SLOT[d.slot] ?? d.slot}${d.recordedAt ? ` · recorded ${when(d.recordedAt)} · ${d.by}${d.status === 'GIVEN' ? (d.scanned ? ' · wristband scanned' : ' · not scanned') : ''}` : d.status === 'DUE' ? ' · due now' : ' · no record from the nurses'}`}</Text>
+            </View>
           ))}
         </View>
       ) : (
@@ -450,7 +465,14 @@ export function NotesTab({ visitId, editable }: { visitId: string; editable: boo
     <TabBody load={load} label="progress notes">
       {(notes) => (
         <>
-          {editable ? <Button label="Add progress note" icon="edit" onPress={() => router.push({ pathname: '/note/[visitId]', params: { visitId } })} /> : null}
+          {editable ? (
+            <View style={{ gap: 8 }}>
+              <Button label="Quick note" icon="zap" onPress={() => router.push({ pathname: '/note/[visitId]', params: { visitId, kind: 'quick' } })} />
+              <Button label="Add progress note" kind="secondary" icon="edit" onPress={() => router.push({ pathname: '/note/[visitId]', params: { visitId } })} />
+              <Button label="Orders to nurses" icon="flask" kind="secondary" onPress={() => router.push({ pathname: '/nurse-orders/[visitId]', params: { visitId } })} />
+            </View>
+          ) : null}
+          <OperationsCard visitId={visitId} />
           <Card style={{ paddingBottom: 6 }}>
             <SectionTitle inCard>Notes</SectionTitle>
             {notes.length === 0 ? (
@@ -458,7 +480,7 @@ export function NotesTab({ visitId, editable }: { visitId: string; editable: boo
             ) : (
               notes.map((n, i) => (
                 <View key={n.id} style={[s.note2, i === notes.length - 1 && { borderBottomWidth: 0 }]}>
-                  <Text style={s.noteMeta}>{`${when(n.at)} · ${n.doctors.join(', ') || 'Doctor'}`}</Text>
+                  <Text style={s.noteMeta}>{`${n.kind === 'nurse' ? 'Nurse note' : n.visitType || 'Doctor note'} · ${when(n.at)} · ${n.doctors.join(', ') || 'Doctor'}`}</Text>
                   <Text style={s.noteText}>{n.note || 'Visit recorded, no note.'}</Text>
                 </View>
               ))
@@ -472,10 +494,13 @@ export function NotesTab({ visitId, editable }: { visitId: string; editable: boo
 
 // ---------- Documents ----------
 
+const READING = { NONE: 'Read', DRAFT: 'Check reading', CONFIRMED: 'What it says' } as const;
+
 export function DocumentsTab({ visitId }: { visitId: string }) {
   const { backend, status } = useSession();
   const load = useCachedLoad(`p:${visitId}:documents`, () => backend.getDocuments(visitId));
   const [opening, setOpening] = useState<string | null>(null);
+  const ai = useAi();
   return (
     <TabBody load={load} label="documents">
       {(docs) => (
@@ -485,8 +510,8 @@ export function DocumentsTab({ visitId }: { visitId: string }) {
             <EmptyState icon="doc" title="No documents" message="Scanned reports and outside records uploaded at the hospital show here." />
           ) : (
             docs.map((d, i) => (
+              <View key={d.id} style={[s.docRow, i === docs.length - 1 && { borderBottomWidth: 0 }]}>
               <Pressable
-                key={d.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${d.title}`}
                 onPress={async () => {
@@ -503,7 +528,7 @@ export function DocumentsTab({ visitId }: { visitId: string }) {
                     setOpening(null);
                   }
                 }}
-                style={({ pressed }) => [s.docRow, i === docs.length - 1 && { borderBottomWidth: 0 }, pressed && { backgroundColor: colors.hover }]}>
+                style={({ pressed }) => [s.docOpen, pressed && { backgroundColor: colors.hover }]}>
                 <View style={[s.ci, { width: 36, height: 36, borderRadius: 11, backgroundColor: colors.violetSoft }]}>
                   <Icon name={d.mimeType.startsWith('image/') ? 'img' : 'doc'} color={colors.violet} size={18} />
                 </View>
@@ -511,10 +536,14 @@ export function DocumentsTab({ visitId }: { visitId: string }) {
                   <Text style={s.lab3Name} numberOfLines={1}>
                     {d.title}
                   </Text>
-                  <Text style={s.small}>{[d.category, fileSize(d.sizeBytes), when(d.uploadedAt), d.uploadedBy].join(' · ')}</Text>
+                  <Text style={s.small}>{[d.category.toLowerCase().replace(/_/g, ' '), fileSize(d.sizeBytes), when(d.uploadedAt), d.uploadedBy].join(' · ')}</Text>
                 </View>
                 <Text style={s.link}>{opening === d.id ? 'Opening…' : 'Open'}</Text>
               </Pressable>
+                {d.reading || (ai.documentReading && /^(image\/|application\/pdf)/.test(d.mimeType)) ? (
+                  <Text style={s.link} accessibilityRole="button" accessibilityLabel={`${READING[d.reading ?? 'NONE']} ${d.title}`} onPress={() => router.push({ pathname: '/document/[documentId]', params: { documentId: d.id, title: d.title, visitId } })}>{READING[d.reading ?? 'NONE']}</Text>
+                ) : null}
+              </View>
             ))
           )}
         </Card>
@@ -599,4 +628,5 @@ const s = StyleSheet.create({
   noteMeta: { fontSize: 12, color: colors.muted },
   noteText: { fontSize: 13.5, lineHeight: 20, color: colors.text },
   docRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  docOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
 });

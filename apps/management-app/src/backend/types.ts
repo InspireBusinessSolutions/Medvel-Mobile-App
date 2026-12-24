@@ -519,14 +519,14 @@ export interface UserPreferences {
 export type BuiltInAlert = 'occupancy' | 'discount' | 'refund' | 'cancellation' | 'collections' | 'target';
 
 /** Alerts a user can add ("Add an alert"). */
-export type AlertRuleKind = 'ward_occupancy_above' | 'outstanding_above' | 'bill_above' | 'opd_below_usual' | 'er_cases_per_hour_above';
+export type AlertRuleKind = 'ward_occupancy_above' | 'outstanding_above' | 'bill_above' | 'opd_below_usual' | 'er_cases_per_hour_above' | 'critical_result_waiting_above';
 
 export interface AlertRule {
   id: string;
   kind: AlertRuleKind;
   /** For ward occupancy. */
   ward: string | null;
-  /** Percent, rupees or a count, by kind. */
+  /** Percent, rupees, minutes or a count, by kind. */
   threshold: number;
   enabled: boolean;
   urgent: boolean;
@@ -699,6 +699,45 @@ export interface FeedbackReport extends ServicesHeader {
   departments: (FeedbackSummary & { id: string | null; name: string })[];
   doctors: (FeedbackSummary & { id: string; name: string; department: string | null })[];
   comments: { givenAt: string; rating: number; visitType: 'OPD' | 'IPD'; department: string | null; comment: string }[];
+}
+
+/** Insurance queries sent to doctors, and how fast they answered (DA-INS-03). */
+export interface InsuranceAnswerSummary {
+  received: number;
+  answered: number;
+  open: number;
+  /** Open and past the time given. */
+  overdue: number;
+  /** Answered too late, or overdue now. */
+  late: number;
+  medianMinutes: number | null;
+  onTimePercent: number | null;
+}
+
+export interface InsuranceAnswersReport extends ServicesHeader, InsuranceAnswerSummary {
+  compare: { received: number; medianMinutes: number | null; onTimePercent: number | null; late: number } | null;
+  doctors: (InsuranceAnswerSummary & { id: string; name: string; department: string | null })[];
+}
+
+/** Critical lab results and how fast doctors acknowledged them (NABH). */
+export interface CriticalSummary {
+  total: number;
+  acknowledgedWithin30: number;
+  /** What the share is out of: answered, or still open after 30 minutes. */
+  decided: number;
+  sharePercent: number | null;
+  medianMinutes: number | null;
+  escalated: number;
+  stillOpen: number;
+  openLongerThan30: number;
+}
+
+export interface CriticalResultsReport extends ServicesHeader, CriticalSummary {
+  /** Repeats of a result a doctor already marked known or expected: closed without an alarm. */
+  knownRepeats: number;
+  compare: { total: number; sharePercent: number | null; medianMinutes: number | null; escalated: number } | null;
+  departments: (CriticalSummary & { name: string })[];
+  tests: (CriticalSummary & { name: string })[];
 }
 
 export interface AgeingRow {
@@ -905,6 +944,8 @@ export interface Backend {
   getPharmacy(query: ServicesQuery): Promise<PharmacyReport>;
   getReferrals(query: ServicesQuery): Promise<ReferralsReport>;
   getFeedback(query: ServicesQuery): Promise<FeedbackReport>;
+  getCriticalResults(query: ServicesQuery): Promise<CriticalResultsReport>;
+  getInsuranceAnswers(query: ServicesQuery): Promise<InsuranceAnswersReport>;
   getDuesAgeing(scope: FigureScope): Promise<AgeingReport>;
   getMonthTargets(query: { branchId: string | null; offset: number }): Promise<MonthTargets>;
   /** Records a shared PDF in the audit log; sharing must not go ahead if this fails. */

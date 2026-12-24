@@ -1,9 +1,9 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { Performance, PerformanceFigure, PerformancePeriod } from '@/backend/types';
-import { Hint } from '@/components/ui';
+import type { Performance, PerformanceExtra, PerformanceFigure, PerformancePeriod } from '@/backend/types';
+import { Button, Hint } from '@/components/ui';
 import { TrendChart } from '@/components/ui/Chart';
 import { Text } from '@/components/ui/Text';
 import { CardSec, Kq, MChip, MRow, PCard, Seg, WorkScreen, delta, DELTA_COLOR } from '@/components/work';
@@ -133,6 +133,9 @@ export default function PerformanceScreen() {
         const fuP = part(m.opd, 'FOLLOW_UP');
         const noShow = part(m.appointments, 'NO_SHOW');
         const billLines = m.billed.breakdown.filter((b) => (b.value ?? 0) !== 0 || (b.compareValue ?? 0) !== 0).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+        const x = p.extra ?? null;
+        const xd = (k: 'consultMinutes' | 'waitMinutes' | 'tele' | 'erConsults' | 'readmitted' | 'collected', low?: boolean) => (x?.before ? delta(x.now[k], x.before[k], low) : null);
+        const minutes = (v: PerformanceExtra['waitMinutes']) => (v == null ? '—' : `${v} min`);
         const unavailable = Object.values(m).find((f) => f.unavailable)?.unavailable;
         return (
           <>
@@ -177,6 +180,13 @@ export default function PerformanceScreen() {
               <MRow name="Walk-ins" sub="Came without an appointment" value={num(m.walkins.value)} d={kd(m.walkins)} />
               <MRow name="Appointments" value={num(m.appointments.value)} d={kd(m.appointments)} />
               <MRow name="No-shows" sub="Booked but did not come" value={num(noShow.value)} d={delta(noShow.value, noShow.compareValue, true)} />
+              {x ? (
+                <>
+                  <MRow name="Teleconsultations" value={num(x.now.tele)} d={xd('tele')} />
+                  <MRow name="Time with each patient" sub={x.now.timedConsults ? `Average of ${x.now.timedConsults} timed consultations` : 'Counted from Start to Finish in the OPD queue'} value={minutes(x.now.consultMinutes)} d={null} />
+                  <MRow name="Waiting time" sub="From check-in until you started" value={minutes(x.now.waitMinutes)} d={xd('waitMinutes', true)} />
+                </>
+              ) : null}
             </PCard>
             <PCard style={s.rows}>
               <CardSec>INPATIENTS (IP)</CardSec>
@@ -190,6 +200,7 @@ export default function PerformanceScreen() {
               <CardSec>PROCEDURES AND ER</CardSec>
               <MRow name="Procedures done" sub="Operations in theatre" value={num(m.surgeries.value)} d={kd(m.surgeries)} />
               <MRow name="ER cases" sub="Seen by you in the emergency" value={num(m.er.value)} d={kd(m.er)} />
+              {x ? <MRow name="ER consults answered" value={num(x.now.erConsults)} d={xd('erConsults')} /> : null}
             </PCard>
             <PCard style={s.rows}>
               <CardSec>BILLING</CardSec>
@@ -206,7 +217,24 @@ export default function PerformanceScreen() {
                 </View>
               </View>
               <Text style={s.note}>Bills raised for your patients, after discounts and cancellations.</Text>
+              {x ? (
+                <>
+                  <MRow name="Collected" sub="Received on your bills in this period, less refunds" value={formatInr(x.now.collected)} d={xd('collected')} />
+                  <MRow name="Waiting for insurance" sub={`${x.waitingInsurance.bills} open bill${x.waitingInsurance.bills === 1 ? '' : 's'} today, any period`} value={formatInr(x.waitingInsurance.amount)} d={null} />
+                </>
+              ) : null}
             </PCard>
+            {x ? (
+              <PCard style={s.rows}>
+                <CardSec>MY OUTCOMES</CardSec>
+                <MRow name="Average length of stay" value={m.averageStay.value == null ? '—' : `${num(m.averageStay.value, 1)} days`} d={kd(m.averageStay, true)} />
+                <MRow name="Readmitted" sub={`Back in a bed within ${x.readmitDays} days, of ${x.now.discharged} discharged`} value={x.now.readmissionPercent == null ? '—' : `${x.now.readmitted} (${x.now.readmissionPercent}%)`} d={xd('readmitted', true)} />
+                <MRow name="Patients rate you" sub={x.now.feedback.count ? `Out of 5, from ${x.now.feedback.count} feedback form${x.now.feedback.count === 1 ? '' : 's'}` : 'No feedback in this period yet'} value={x.now.feedback.doctor == null ? '—' : String(x.now.feedback.doctor)} d={null} />
+                <MRow name="Patients rate the visit" sub="Out of 5" value={x.now.feedback.overall == null ? '—' : String(x.now.feedback.overall)} d={null} />
+                <Text style={s.note}>Your own figures only. They are not compared with other doctors. Recent discharges can still come back, so the latest readmission figure may rise.</Text>
+              </PCard>
+            ) : null}
+            <Button kind="secondary" label="My payout" onPress={() => router.push('/payout')} />
           </>
         );
       }}

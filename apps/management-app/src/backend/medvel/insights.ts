@@ -48,6 +48,8 @@ import type {
   MonthTargets,
   PharmacyReport,
   ReferralsReport,
+  CriticalResultsReport,
+  InsuranceAnswersReport,
   FeedbackReport,
   TargetLine,
   TheatreReport,
@@ -501,6 +503,12 @@ export function toAppAlert(d: MedvelAlertDto): AppAlert {
       body = 'Above your alert limit';
       figure = 'collected';
       break;
+    case 'CRITICAL_RESULT_WAITING': {
+      const minutes = num(x.minutes);
+      title = `Critical lab result not acknowledged${str(x.department) ? ` in ${str(x.department)}` : ''}`;
+      if (minutes != null) body = `Waiting for ${minutes} minutes when this was sent`;
+      break;
+    }
     case 'COLLECTIONS_BELOW_TARGET': {
       const got = num(x.collectionsPaise);
       const daily = num(x.dailyTargetPaise);
@@ -633,6 +641,7 @@ const RULE_KINDS: Record<string, AlertRuleKind> = {
   BILL_ABOVE: 'bill_above',
   OPD_BELOW_USUAL: 'opd_below_usual',
   ER_CASES_PER_HOUR_ABOVE: 'er_cases_per_hour_above',
+  CRITICAL_RESULT_WAITING_ABOVE: 'critical_result_waiting_above',
 };
 
 export function toAlertRule(d: MedvelAlertRuleDto): AlertRule | null {
@@ -812,6 +821,43 @@ export const toFeedbackReport = (d: MedvelFeedbackDto): FeedbackReport => ({
   departments: (d.departments ?? []).map((v) => ({ id: v.id ?? null, name: v.name, ...feedbackSummary(v) })),
   doctors: (d.doctors ?? []).map((v) => ({ id: v.id, name: v.name, department: v.department ?? null, ...feedbackSummary(v) })),
   comments: (d.comments ?? []).map((c) => ({ givenAt: c.givenAt, rating: c.rating, visitType: c.visitType, department: c.department ?? null, comment: c.comment })),
+});
+
+interface MedvelInsuranceAnswerDto { received?: number; answered?: number; open?: number; overdue?: number; late?: number; medianMinutes?: number | null; onTimePercent?: number | null }
+export interface MedvelInsuranceAnswersDto extends MedvelServicesHeaderDto, MedvelInsuranceAnswerDto {
+  compare?: { received?: number; medianMinutes?: number | null; onTimePercent?: number | null; late?: number } | null;
+  doctors?: (MedvelInsuranceAnswerDto & { doctorId: string; doctorName: string; department?: string | null })[];
+}
+const insuranceAnswers = (s: MedvelInsuranceAnswerDto) => ({
+  received: num(s.received) ?? 0, answered: num(s.answered) ?? 0, open: num(s.open) ?? 0, overdue: num(s.overdue) ?? 0, late: num(s.late) ?? 0, medianMinutes: num(s.medianMinutes), onTimePercent: num(s.onTimePercent),
+});
+export const toInsuranceAnswersReport = (d: MedvelInsuranceAnswersDto): InsuranceAnswersReport => ({
+  ...header(d),
+  ...insuranceAnswers(d),
+  compare: d.compare ? { received: num(d.compare.received) ?? 0, medianMinutes: num(d.compare.medianMinutes), onTimePercent: num(d.compare.onTimePercent), late: num(d.compare.late) ?? 0 } : null,
+  doctors: (d.doctors ?? []).map((x) => ({ id: x.doctorId, name: x.doctorName, department: str(x.department), ...insuranceAnswers(x) })),
+});
+
+interface MedvelCriticalSummaryDto { total?: number; acknowledgedWithin30?: number; decided?: number; shareWithin30?: number | null; medianMinutes?: number | null; escalated?: number; stillOpen?: number; openLongerThan30?: number }
+export interface MedvelCriticalResultsDto extends MedvelServicesHeaderDto, MedvelCriticalSummaryDto {
+  knownRepeats?: number;
+  compare?: { total?: number; shareWithin30?: number | null; medianMinutes?: number | null; escalated?: number } | null;
+  departments?: (MedvelCriticalSummaryDto & { name: string })[];
+  tests?: (MedvelCriticalSummaryDto & { name: string })[];
+}
+/** The API sends the share as a fraction (0.92); the app shows percent. */
+const percentOf = (share: unknown) => { const v = num(share); return v == null ? null : v * 100; };
+const criticalSummary = (s: MedvelCriticalSummaryDto) => ({
+  total: num(s.total) ?? 0, acknowledgedWithin30: num(s.acknowledgedWithin30) ?? 0, decided: num(s.decided) ?? 0, sharePercent: percentOf(s.shareWithin30),
+  medianMinutes: num(s.medianMinutes), escalated: num(s.escalated) ?? 0, stillOpen: num(s.stillOpen) ?? 0, openLongerThan30: num(s.openLongerThan30) ?? 0,
+});
+export const toCriticalResultsReport = (d: MedvelCriticalResultsDto): CriticalResultsReport => ({
+  ...header(d),
+  ...criticalSummary(d),
+  knownRepeats: num(d.knownRepeats) ?? 0,
+  compare: d.compare ? { total: num(d.compare.total) ?? 0, sharePercent: percentOf(d.compare.shareWithin30), medianMinutes: num(d.compare.medianMinutes), escalated: num(d.compare.escalated) ?? 0 } : null,
+  departments: (d.departments ?? []).map((x) => ({ name: x.name, ...criticalSummary(x) })),
+  tests: (d.tests ?? []).map((x) => ({ name: x.name, ...criticalSummary(x) })),
 });
 
 interface MedvelAgeingRowDto { totalPaise: number; bills: number; buckets: { key: string; label: string; amountPaise: number; bills: number }[] }

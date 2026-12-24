@@ -1,16 +1,15 @@
-import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { Counter, DoctorHome, OpdToday, OtList } from '@/backend/types';
+import type { Counter, DoctorHome, DoctorStatus, FollowUpItem, OpdToday, OtList } from '@/backend/types';
 import { TopBar } from '@/components/TopBar';
 import { Icon, ListRow, LoadError, Pill, clock } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Text';
 import { HOSPITAL_TIME_ZONE } from '@/config';
-import { CHANGE_KIND, attentionItems, changeTone, flatChanges, type AttentionItem } from '@/data/attention';
-import { setInboxCount } from '@/data/inboxCount';
+import { CHANGE_KIND, attentionItems, changeTone, flatChanges, openAttention, type AttentionItem } from '@/data/attention';
 import { MY_PATIENTS_KEY, loadMyPatients, unseenEvents } from '@/data/myPatients';
 import { seenSnapshot, useSeenVersion } from '@/data/seen';
 import { useCachedLoad } from '@/data/useCachedLoad';
@@ -46,10 +45,6 @@ export default function HomeScreen() {
   const changes = useMemo(() => (mine.data ? flatChanges(mine.data.patients, news) : []), [mine.data, news]);
   const h = home.data;
   const items = useMemo(() => attentionItems(h), [h]);
-  useEffect(() => {
-    if (h) setInboxCount(items.length);
-  }, [h, items.length]);
-
   const reloadAll = async () => {
     await Promise.all([home.reload(true), mine.reload(true), ot.reload(true), opd.reload(true)]);
   };
@@ -71,6 +66,7 @@ export default function HomeScreen() {
             <Text style={s.sub}>{[dayLabelIn(now, tz), mine.data ? `${changes.length} change${changes.length === 1 ? '' : 's'} since you last looked` : user?.departmentName].filter(Boolean).join(' · ')}</Text>
           </View>
           {h ? <TodayStrip h={h} /> : null}
+          <DoctorStatusControl />
           <View style={s.row}>
             <View style={s.needsLab}>
               <Text style={s.lab}>NEEDS YOU NOW</Text>
@@ -133,7 +129,7 @@ export default function HomeScreen() {
                   </View>
                 ))
               ) : (
-                <Text style={s.nothing}>Nothing new. Results, vitals, notes and missed medicines on your patients show here until you open the patient.</Text>
+                <Text style={s.nothing}>Nothing new. New admissions, results, vitals, nurse notes, completed orders and missed medicines on your patients show here until you open the patient.</Text>
               )
             ) : mine.error ? (
               <View style={{ padding: 6 }}>
@@ -157,6 +153,78 @@ export default function HomeScreen() {
   );
 }
 
+const STATUS_OPTIONS: { value: DoctorStatus; label: string }[] = [
+  { value: 'AVAILABLE', label: 'Available' },
+  { value: 'IN_OT', label: 'In OT' },
+  { value: 'IN_OPD', label: 'In OPD' },
+  { value: 'OFF_DUTY', label: 'Off duty' },
+];
+
+function DoctorStatusControl() {
+  const { backend, status: sessionStatus } = useSession();
+  const [state, setState] = useState<Awaited<ReturnType<typeof backend.getDoctorStatus>> | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // The schedule moves on by itself (clinic starts, operation ends), so keep it current while Home is open.
+  useFocusEffect(
+    useCallback(() => {
+      if (sessionStatus === 'offline') return;
+      let live = true;
+      const refresh = () =>
+        void backend
+          .getDoctorStatus()
+          .then((value) => live && setState(value))
+          .catch(() => undefined);
+      refresh();
+      const timer = setInterval(refresh, EVERY_2_MIN);
+      return () => {
+        live = false;
+        clearInterval(timer);
+      };
+    }, [backend, sessionStatus]),
+  );
+
+  const setStatus = async (value: DoctorStatus | null) => {
+    if (sessionStatus === 'offline') {
+      Alert.alert('No connection', 'Doctor status needs a connection to update.');
+      return;
+    }
+    setSaving(true);
+    try {
+      setState(await backend.setDoctorStatus(value));
+    } catch (e) {
+      Alert.alert('Status not updated', e instanceof Error ? e.message : 'Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const active = state?.status ?? null;
+  return (
+    <View style={s.statusBox}>
+      <View style={s.statusHead}>
+        <Text style={s.statusTitle}>My status</Text>
+        {state?.source === 'SCHEDULE' ? <Text style={s.statusSource}>from schedule</Text> : null}
+        {state?.source === 'MANUAL' ? (
+          <Pressable disabled={saving} onPress={() => void setStatus(null)} accessibilityRole="button" hitSlop={8}>
+            <Text style={s.statusFollow}>Set by you · follow schedule</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.statusOptions}>
+        {STATUS_OPTIONS.map((option) => {
+          const on = active === option.value;
+          return (
+            <Pressable key={option.value} disabled={saving} onPress={() => void setStatus(option.value)} accessibilityRole="button" accessibilityState={{ selected: on, disabled: saving }} style={[s.statusOption, on && s.statusOptionOn]}>
+              <Text style={[s.statusOptionText, on && s.statusOptionTextOn]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
 const fmtCount = (c: Counter) => (c.value == null ? '—' : formatCount(c.value));
 function vsLastWeek(c: Counter): string {
   if (c.value == null) return c.unavailable ?? 'Not available';
@@ -165,18 +233,21 @@ function vsLastWeek(c: Counter): string {
   return d === 0 ? 'Same as last week' : `${d > 0 ? '+' : '−'}${Math.abs(d)} vs last week`;
 }
 
-/** `.today`: OP seen, IP under me, admitted and billed, each against the same weekday last week. */
+/** `.today`: OP seen, IP under me, admitted, discharged and billed, each against the same weekday last week. */
 function TodayStrip({ h }: { h: DoctorHome }) {
   const c = h.counters;
   const cell = (counter: Counter, label: string, money?: boolean) => {
     const v = counter.value;
     const fmt = (n: number) => (money ? formatInrShort(n) : formatCount(n));
     return (
-      <View style={s.tgCell} accessible accessibilityLabel={`${label}: ${v == null ? 'not available' : fmt(v)}${counter.compareValue != null ? `, same day last week ${fmt(counter.compareValue)}` : ''}`}>
-        <Text style={s.tgValue} numberOfLines={1}>
+      <View style={[s.tgCell, money && { flex: 1.25 }]} accessible accessibilityLabel={`${label}: ${v == null ? 'not available' : fmt(v)}${counter.compareValue != null ? `, same day last week ${fmt(counter.compareValue)}` : ''}`}>
+        <Text style={s.tgValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
           {v == null ? '—' : fmt(v)}
         </Text>
-        <Text style={s.tgLabel}>{label}</Text>
+        <Text style={s.tgLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>
+        <Text style={s.tgWas} numberOfLines={1}>
+          {counter.compareValue == null ? ' ' : `was ${fmt(counter.compareValue)}`}
+        </Text>
       </View>
     );
   };
@@ -195,10 +266,12 @@ function TodayStrip({ h }: { h: DoctorHome }) {
       </View>
       <View style={s.tg}>
         {cell(c.opSeen, 'OP seen')}
-        {cell(c.ipUnderMe, 'IP under you')}
+        {cell(c.ipUnderMe, 'Your IP')}
         {cell(c.admitted, 'Admitted')}
+        {cell(c.discharged, 'Discharged')}
         {cell(c.billed, 'Billed', true)}
       </View>
+      <Text style={s.tgWas}>“was”: the same weekday last week</Text>
     </Pressable>
   );
 }
@@ -252,16 +325,26 @@ function AttentionCard({ it }: { it: AttentionItem }) {
       </Text>
     </>
   );
-  if (!it.visitId) return <View style={[s.ac, { borderLeftColor: col }]}>{body}</View>;
+  // Answer sits beside the opening area, not inside it: a screen reader cannot reach a button within a button.
   return (
-    <Pressable onPress={() => openRecord(it.visitId!, it.tab)} accessibilityRole="button" accessibilityLabel={`${it.label}: ${it.title}. ${it.detail}`} style={({ pressed }) => [s.ac, { borderLeftColor: col }, pressed && { opacity: 0.85 }]}>
-      {body}
-    </Pressable>
+    <View style={[s.ac, { borderLeftColor: col }]}>
+      {it.visitId || it.screen || it.criticalAlertId || it.consultId || it.insuranceQueryId || it.followUpId ? (
+        <Pressable onPress={() => openAttention(it)} accessibilityRole="button" accessibilityLabel={`${it.label}: ${it.title}. ${it.detail}`} style={({ pressed }) => [{ flexGrow: 1 }, pressed && { opacity: 0.85 }]}>
+          {body}
+        </Pressable>
+      ) : body}
+      {it.criticalAlertId ? (
+        <Pressable onPress={() => openAttention(it)} accessibilityRole="button" accessibilityLabel={`Answer ${it.title}`} hitSlop={8} style={s.acBtn}>
+          <Text style={s.acBtnText}>Answer</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
-/** The nine `.qt` tiles: my patients and the rest of my working day. */
+/** The `.qt` tiles: my patients and the rest of my working day. */
 function Tiles({ h, patients, criticalNew, withNews, needs, changes }: { h: DoctorHome; patients: { payer: string }[] | null; criticalNew: number; withNews: number; needs: number; changes: number }) {
+  const { backend } = useSession();
   const w = h.work;
   const er = w?.er;
   const otW = w?.ot;
@@ -270,6 +353,14 @@ function Tiles({ h, patients, criticalNew, withNews, needs, changes }: { h: Doct
   const insured = patients ? patients.filter((p) => isInsured(p.payer)).length : null;
   const dis = w?.dischargesToday ?? h.counters.discharged.value;
   const dash = '—';
+  const consults = h.needsAttention.consultRequests;
+  const unseen = (consults ?? []).filter((q) => q.status === 'REQUESTED').length;
+  const queries = h.needsAttention.insuranceQueries;
+  const late = (queries ?? []).filter((q) => q.overdue).length;
+  const unread = useCachedLoad<number>('chats:unread', () => backend.getChatUnreadCount()).data;
+  const reviews = useCachedLoad<FollowUpItem[]>('follow-ups', () => backend.listFollowUps(), { everyMs: EVERY_2_MIN }).data;
+  const flagged = (reviews ?? []).filter((f) => f.bucket === 'flagged').length;
+  const missed = (reviews ?? []).filter((f) => f.bucket === 'missed').length;
   return (
     <View style={s.qt}>
       <Tile value={patients ? patients.length : (h.counters.ipUnderMe.value ?? dash)} label="My inpatients" em={criticalNew ? `${criticalNew} critical new` : withNews ? `${withNews} with news` : 'All seen'} emColor={criticalNew ? colors.danger : withNews ? colors.warn : colors.brand} onPress={() => router.navigate('/patients')} />
@@ -280,6 +371,10 @@ function Tiles({ h, patients, criticalNew, withNews, needs, changes }: { h: Doct
       <Tile value={fmtCount(h.counters.admitted)} label="Admitted today" em={vsLastWeek(h.counters.admitted)} emColor={colors.info} onPress={() => router.navigate('/calendar')} />
       <Tile value={opdW ? opdW.waiting : dash} label="Waiting in OPD" em={opdW ? `${opdW.seen} seen · ${opdW.booked} booked` : 'Not available'} emColor={colors.brand} onPress={() => router.navigate('/opd')} />
       <Tile value={pend ? pend.count : dash} label="Pending results" em={pend ? (pend.afterDischarge ? `${pend.afterDischarge} after discharge` : 'On your patients') : 'Not available'} emColor={colors.info} onPress={() => router.push('/pending')} />
+      <Tile value={consults?.length ?? dash} label="Consults for you" em={!consults ? 'Not available' : unseen ? `${unseen} not seen yet` : consults.length ? 'Opinion to add' : 'None waiting'} emColor={unseen ? colors.danger : colors.violet} onPress={() => router.push('/consults')} />
+      <Tile value={queries?.length ?? dash} label="TPA queries" em={!queries ? 'Not available' : late ? `${late} overdue` : queries.length ? 'To answer' : 'None waiting'} emColor={late ? colors.danger : colors.warnDeep} onPress={() => router.push('/insurance-queries')} />
+      <Tile value={reviews ? reviews.filter((f) => f.bucket !== 'done').length : dash} label="Follow-ups" em={!reviews ? 'Loading' : flagged ? `${flagged} need${flagged === 1 ? 's' : ''} a look` : missed ? `${missed} missed` : 'At home'} emColor={flagged ? colors.danger : missed ? colors.warnDeep : colors.muted} onPress={() => router.push('/follow-ups')} />
+      <Tile value={unread ?? dash} label="Unread messages" em={unread ? 'Open chats' : 'All read'} emColor={unread ? colors.brand : colors.muted} onPress={() => router.push('/chats')} />
       <Tile value={needs} label="Needs you" em={`${changes} change${changes === 1 ? '' : 's'} new`} emColor={colors.muted} onPress={() => router.push('/notifications')} />
     </View>
   );
@@ -307,9 +402,9 @@ function YourDay({ ot, opd }: { ot: OtList | null; opd: OpdToday | null }) {
     items.push({
       at: b.at,
       title: b.procedure,
-      sub: [b.name, b.theatre, b.stage === 'booked' ? `ready ${b.checks.filter((c) => c.done).length} of ${b.checks.length}` : null].filter(Boolean).join(' · '),
-      state: b.stage === 'past' ? 'done' : b.stage === 'booked' ? '' : 'now',
-      onPress: () => router.push('/ot'),
+      sub: [b.name, b.theatre, b.stage === 'booked' || b.stage === 'sent' ? (b.missing.length ? `${b.missing.length} of ${b.checks.length} checks missing` : 'ready') : null].filter(Boolean).join(' · '),
+      state: b.stage === 'past' || b.stage === 'done' ? 'done' : b.stage === 'booked' || b.stage === 'sent' ? '' : 'now',
+      onPress: () => router.push({ pathname: '/ot-case/[bookingId]', params: { bookingId: b.id } }),
     });
   }
   items.sort((x, y) => x.at.localeCompare(y.at));
@@ -382,6 +477,17 @@ const s = StyleSheet.create({
   tgCell: { flex: 1 },
   tgValue: { fontFamily: font.display, fontSize: 20, lineHeight: 24, fontWeight: '700', color: '#fff' },
   tgLabel: { fontSize: 11, lineHeight: 14, color: colors.onDarkMuted },
+  tgWas: { fontSize: 10.5, lineHeight: 14, color: colors.onDarkMuted },
+  statusBox: { backgroundColor: colors.brandDarkRaised, borderWidth: 1, borderColor: colors.brandBorder, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
+  statusHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  statusTitle: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  statusSource: { color: colors.onDarkMuted, fontSize: 11 },
+  statusFollow: { color: colors.accent, fontSize: 11.5, fontWeight: '600' },
+  statusOptions: { gap: 7 },
+  statusOption: { borderRadius: 14, borderWidth: 1, borderColor: colors.brandBorder, paddingHorizontal: 10, height: 32, alignItems: 'center', justifyContent: 'center' },
+  statusOptionOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  statusOptionText: { color: colors.onDarkMuted, fontSize: 12, fontWeight: '700' },
+  statusOptionTextOn: { color: colors.brandDark },
   bd: { gap: 14, paddingHorizontal: 16, paddingBottom: 32, marginTop: -52 },
   attScroll: { marginHorizontal: -16, flexGrow: 0 },
   att: { gap: 10, paddingHorizontal: 16, paddingBottom: 6 },
@@ -390,6 +496,8 @@ const s = StyleSheet.create({
   akText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.66 },
   acTitle: { fontSize: 14.5, lineHeight: 19, fontWeight: '700', color: colors.text },
   acText: { fontSize: 12.5, lineHeight: 17.5, color: colors.muted },
+  acBtn: { alignSelf: 'flex-start', paddingVertical: 4 },
+  acBtnText: { fontSize: 13, fontWeight: '700', color: colors.danger },
   tip: { backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   tipText: { flex: 1, fontSize: 13, lineHeight: 19, color: '#78350f' },
   tipTitle: { fontSize: 14, fontWeight: '700', color: '#78350f' },

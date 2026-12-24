@@ -50,6 +50,7 @@ export const RULES: Record<AlertRuleKind, { title: string; sub: string; icon: Ic
   bill_above: { title: 'Any single bill above', sub: 'Any department', icon: 'receipt-outline', money: true, limit: money(500_000, 50_000) },
   opd_below_usual: { title: 'OPD visits below usual by', sub: 'Checked at 11 am and 4 pm', icon: 'medkit-outline', money: false, limit: { start: 15, step: 5, min: 5, max: 90, show: pct } },
   er_cases_per_hour_above: { title: 'ER cases in one hour above', sub: 'Emergency', icon: 'pulse-outline', money: false, limit: { start: 8, step: 1, min: 1, max: 200, show: String } },
+  critical_result_waiting_above: { title: 'Critical lab result not acknowledged after', sub: 'By a doctor, any department', icon: 'warning-outline', money: false, limit: { start: 30, step: 5, min: 10, max: 240, show: (v) => `${v} min` } },
 };
 
 export const ruleTitle = (r: { kind: AlertRuleKind; ward: string | null }) => (r.kind === 'ward_occupancy_above' ? `${r.ward ?? 'Ward'} ${RULES[r.kind].title}` : RULES[r.kind].title);

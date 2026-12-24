@@ -2,8 +2,8 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
-import type { DayView, OpdPatient, OtBooking, PatientRow } from '@/backend/types';
-import { OtRow, OtSheet } from '@/components/ot';
+import type { DayView, OpdPatient, PatientRow } from '@/backend/types';
+import { OtRow } from '@/components/ot';
 import { Hint, Icon, RoundButton, type IconName } from '@/components/ui';
 import { Text } from '@/components/ui/Text';
 import { Amt, CardSec, DarkPill, Empty, Kq, PCard, Sheet, WorkScreen } from '@/components/work';
@@ -15,6 +15,9 @@ import { addDaysKey, clockOf, dayName, dayOfMonth, weekdayShort } from '@/lib/wo
 import { useSession } from '@/session/SessionProvider';
 import { colors, font, palette } from '@/theme';
 
+const HOURS_NAME = { OPD: 'OPD', TELE: 'Teleconsultations', ROUND: 'Ward round' } as const;
+interface Entry { key: string; from: string; to: string | null; title: string; sub: string | null; color: string; onPress?: () => void }
+
 const LINE_NAME: Record<string, string> = { OPD_CONSULTATION: 'OP consultations', IP: 'Inpatient care', OT: 'Operation theatre', PACKAGES: 'Packages', LAB: 'Lab tests', RADIOLOGY: 'Radiology', PHARMACY: 'Pharmacy', ER: 'Emergency' };
 const lineName = (k: string) => LINE_NAME[k] ?? k.charAt(0) + k.slice(1).toLowerCase().replace(/_/g, ' ');
 const openRecord = (visitId: string) => router.push({ pathname: '/patient/[visitId]', params: { visitId, tab: 'summary' } });
@@ -24,7 +27,6 @@ export default function CalendarScreen() {
   const { backend } = useSession();
   const todayKey = dateKeyIn(new Date(), HOSPITAL_TIME_ZONE);
   const [day, setDay] = useState(todayKey);
-  const [ot, setOt] = useState<OtBooking | null>(null);
   const [picking, setPicking] = useState(false);
   const load = useCachedLoad<DayView>(`day:${day}`, () => backend.getDay(day), { everyMs: day === todayKey ? 2 * 60 * 1000 : undefined });
   const diff = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${todayKey}T00:00:00Z`)) / 86400000);
@@ -61,15 +63,14 @@ export default function CalendarScreen() {
         extra={strip}
         load={load}
         label="the day">
-        {(d) => <DayBody d={d} onOt={setOt} />}
+        {(d) => <DayBody d={d} />}
       </WorkScreen>
-      <OtSheet b={ot} onClose={() => setOt(null)} />
       <MonthSheet visible={picking} day={day} todayKey={todayKey} onPick={(k) => { setDay(k); setPicking(false); }} onClose={() => setPicking(false)} />
     </>
   );
 }
 
-function DayBody({ d, onOt }: { d: DayView; onOt: (b: OtBooking) => void }) {
+function DayBody({ d }: { d: DayView }) {
   const sunday = weekdayShort(d.date) === 'Sun';
   const empty = !d.opd.patients.length && !d.admissions.length && !d.discharges.length && !d.ot.length;
   const ban: [keyof typeof BAN, IconName, string, string] =
@@ -96,6 +97,13 @@ function DayBody({ d, onOt }: { d: DayView; onOt: (b: OtBooking) => void }) {
           { label: 'Billed', value: billed?.total == null ? '—' : formatInrShort(billed.total) },
         ]}
       />
+      {d.timeOff.map((t) => (
+        <View key={t.id} style={[s.dban, { backgroundColor: BAN.offd[0] }]}>
+          <Icon name="cal" color={BAN.offd[1]} size={18} />
+          <Text style={[s.dbanText, { color: BAN.offd[1] }]}>{`${t.kind === 'LEAVE' ? 'On leave' : `Blocked ${clockOf(t.startAt)} to ${clockOf(t.endAt)}`}${t.reason ? `: ${t.reason}` : ''}`}</Text>
+        </View>
+      ))}
+      <Timeline d={d} />
       <PCard style={s.listCard}>
         <CardSec right={String(d.opd.patients.length)}>OPD CONSULTATIONS</CardSec>
         {d.opd.patients.length ? d.opd.patients.map((p, i) => <VisitRow key={p.id} p={p} last={i === d.opd.patients.length - 1} />) : <Empty>{d.kind === 'future' ? 'No appointments booked yet.' : 'No OPD patients on this day.'}</Empty>}
@@ -124,7 +132,7 @@ function DayBody({ d, onOt }: { d: DayView; onOt: (b: OtBooking) => void }) {
         <PCard style={s.listCard}>
           <CardSec>PROCEDURES</CardSec>
           {d.ot.map((b, i) => (
-            <OtRow key={b.id} b={b} last={i === d.ot.length - 1} onPress={() => onOt(b)} />
+            <OtRow key={b.id} b={b} last={i === d.ot.length - 1} />
           ))}
         </PCard>
       ) : null}
@@ -146,8 +154,48 @@ function DayBody({ d, onOt }: { d: DayView; onOt: (b: OtBooking) => void }) {
 }
 
 const BAN = { past: [palette.ink100, palette.ink700], fut: [colors.infoSoft, '#1e3a8a'], now: [colors.brandSoft, colors.brandDark], offd: ['#fef3c7', '#78350f'] } as const;
-const STATUS_COLOR: Record<OpdPatient['status'], string> = { seen: colors.brand, no_show: colors.danger, waiting: colors.warnDeep, booked: colors.info };
-const STATUS_TEXT: Record<OpdPatient['status'], string> = { seen: 'Seen', no_show: 'No-show', waiting: 'Waiting', booked: 'Booked' };
+const STATUS_COLOR: Record<OpdPatient['status'], string> = { seen: colors.brand, no_show: colors.danger, with_doctor: colors.brand, waiting: colors.warnDeep, booked: colors.info };
+const STATUS_TEXT: Record<OpdPatient['status'], string> = { seen: 'Seen', no_show: 'No-show', with_doctor: 'With you', waiting: 'Waiting', booked: 'Booked' };
+
+/** DA-DAY-04: OPD, rounds, theatre and on-call duty of the day in one line of time. */
+function Timeline({ d }: { d: DayView }) {
+  const opdHours = d.hours.filter((h) => h.kind === 'OPD');
+  const opd = d.opd.patients;
+  const rows: Entry[] = [
+    ...d.duty.map((x) => ({ key: `d${x.startAt}`, from: x.startAt, to: x.endAt, title: `On duty: ${x.department}`, sub: `${x.slot.charAt(0)}${x.slot.slice(1).toLowerCase()} shift`, color: colors.warnDeep })),
+    ...d.hours.map((h) => {
+      const n = h.kind === 'ROUND' ? 0 : opd.filter((p) => (p.mode === 'TELE') === (h.kind === 'TELE') && p.at >= h.startAt && p.at < h.endAt).length;
+      return { key: `h${h.kind}${h.startAt}`, from: h.startAt, to: h.endAt, title: HOURS_NAME[h.kind], sub: h.kind === 'ROUND' ? null : `${n} patient${n === 1 ? '' : 's'}`, color: h.kind === 'ROUND' ? colors.info : colors.brand, onPress: h.kind === 'ROUND' ? () => router.navigate('/patients') : undefined };
+    }),
+    // Without hours, OPD runs from the first to the last appointment.
+    ...(!opdHours.length && opd.length ? [{ key: 'opd', from: opd[0].at, to: opd[opd.length - 1].at, title: 'OPD', sub: `${opd.length} patient${opd.length === 1 ? '' : 's'}`, color: colors.brand }] : []),
+    ...d.ot.map((b) => ({ key: b.id, from: b.at, to: b.endsAt ?? null, title: b.procedure, sub: [b.name, b.theatre].filter(Boolean).join(' · '), color: colors.violet, onPress: () => router.push({ pathname: '/ot-case/[bookingId]', params: { bookingId: b.id } }) })),
+  ].sort((a, b) => a.from.localeCompare(b.from));
+  if (!rows.length) return null;
+  return (
+    <PCard style={s.listCard}>
+      <CardSec>THE DAY</CardSec>
+      {rows.map((r, i) => (
+        <Pressable key={r.key} disabled={!r.onPress} onPress={r.onPress} accessibilityRole={r.onPress ? 'button' : undefined} style={({ pressed }) => [s.vrow, i === rows.length - 1 && { borderBottomWidth: 0 }, pressed && { backgroundColor: palette.ink50 }]}>
+          <View style={{ width: 118 }}>
+            <Text style={s.vmS}>{r.to && dateKeyIn(new Date(r.from), HOSPITAL_TIME_ZONE) < d.date ? `until ${clockOf(r.to)}` : `${clockOf(r.from)}${r.to && r.to !== r.from ? ` to ${clockOf(r.to)}` : ''}`}</Text>
+          </View>
+          <View style={[s.bar, { backgroundColor: r.color }]} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.vmB} numberOfLines={2}>
+              {r.title}
+            </Text>
+            {r.sub ? (
+              <Text style={s.vmS} numberOfLines={1}>
+                {r.sub}
+              </Text>
+            ) : null}
+          </View>
+        </Pressable>
+      ))}
+    </PCard>
+  );
+}
 
 /** `.vrow`: time, patient, and status on the right. */
 function VisitRow({ p, last }: { p: OpdPatient; last?: boolean }) {
@@ -164,7 +212,7 @@ function VisitRow({ p, last }: { p: OpdPatient; last?: boolean }) {
           <Text style={s.vmMeta}>{`  ${ageSex(p.age, p.gender)}`}</Text>
         </Text>
         <Text style={s.vmS} numberOfLines={1}>
-          {[p.kind === 'walk_in' ? 'Walk-in' : 'Appointment', p.complaint].filter(Boolean).join(' · ')}
+          {[p.visitKind === 'FOLLOW_UP' ? 'Follow-up' : p.visitKind === 'NEW' ? 'New' : null, p.kind === 'walk_in' ? 'Walk-in' : 'Appointment', p.complaint].filter(Boolean).join(' · ')}
         </Text>
       </View>
       <Text style={[s.va, { color: STATUS_COLOR[p.status] }]}>{STATUS_TEXT[p.status]}</Text>
@@ -210,6 +258,8 @@ const s = StyleSheet.create({
   listCard: { paddingVertical: 12, paddingHorizontal: 10 },
   secNote: { fontSize: 12, fontWeight: '500', color: colors.muted },
   vrow: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  bar: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
+  leave: { position: 'absolute', bottom: 4, width: 14, height: 3, borderRadius: 2, backgroundColor: '#d97706' },
   vt: { width: 44, fontSize: 12, fontWeight: '700', color: colors.label },
   vmB: { fontSize: 14, fontWeight: '700', color: colors.text },
   vmMeta: { fontSize: 12.5, fontWeight: '500', color: colors.muted },
@@ -222,7 +272,9 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 /** Prototype calSheet(): a month grid to jump to any date. */
 function MonthSheet({ visible, day, todayKey, onPick, onClose }: { visible: boolean; day: string; todayKey: string; onPick: (k: string) => void; onClose: () => void }) {
   const [shown, setShown] = useState<string | null>(null);
+  const { backend } = useSession();
   const month = shown ?? day.slice(0, 7);
+  const leave = useCachedLoad<string[]>(visible ? `leave:${month}` : null, () => backend.getLeaveDays(`${month}-01`, `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`)).data ?? [];
   const y = Number(month.slice(0, 4));
   const mo = Number(month.slice(5, 7)) - 1;
   const first = new Date(Date.UTC(y, mo, 1)).getUTCDay();
@@ -268,14 +320,16 @@ function MonthSheet({ visible, day, todayKey, onPick, onClose }: { visible: bool
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={dayName(k)}
+                accessibilityLabel={`${dayName(k)}${leave.includes(k) ? ', on leave' : ''}`}
                 style={({ pressed }) => [s.cellIn, k === todayKey && { borderWidth: 2, borderColor: colors.brand }, on && { backgroundColor: colors.brand }, pressed && !on && { backgroundColor: palette.ink50 }]}>
                 <Text style={[s.cellText, sun && { color: '#94a3b8' }, on && { color: '#fff' }]}>{i + 1}</Text>
+                {leave.includes(k) ? <View style={s.leave} /> : null}
               </Pressable>
             </View>
           );
         })}
       </View>
+      {leave.length ? <Hint>An orange line marks a day of leave.</Hint> : null}
     </Sheet>
   );
 }

@@ -469,10 +469,12 @@ function SmallTile({ k, t }: { k: FigureKey; t: HomeTile }) {
   );
 }
 
-type ServiceKey = 'theatre' | 'diagnostics' | 'pharmacy' | 'feedback';
+type ServiceKey = 'theatre' | 'diagnostics' | 'critical-results' | 'insurance-answers' | 'pharmacy' | 'feedback';
 const SERVICES: Record<ServiceKey, { label: string; sub: string; icon: IconName; tint: string; bg: string }> = {
   theatre: { label: 'Operation theatre', sub: 'Surgeries, cancellations, theatre use', icon: 'medkit-outline', tint: '#be123c', bg: '#ffe4e6' },
   diagnostics: { label: 'Lab & radiology', sub: 'Tests, turnaround time, pending reports', icon: 'flask-outline', tint: '#1d4ed8', bg: '#dbeafe' },
+  'critical-results': { label: 'Critical results', sub: 'Acknowledged in 30 minutes, median time', icon: 'warning-outline', tint: '#b91c1c', bg: '#fee2e2' },
+  'insurance-answers': { label: 'Insurance queries', sub: 'How fast each doctor answers', icon: 'shield-checkmark-outline', tint: '#0f766e', bg: '#ddf3ef' },
   pharmacy: { label: 'Pharmacy', sub: 'Sales, margin, stock, expiry', icon: 'bandage-outline', tint: '#7c3aed', bg: '#ede9fe' },
   feedback: { label: 'Patient feedback', sub: 'Ratings, would-recommend score, comments', icon: 'chatbubbles-outline', tint: '#b45309', bg: '#fef3c7' },
 };

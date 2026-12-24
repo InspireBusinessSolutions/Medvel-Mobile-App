@@ -10,19 +10,38 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { MY_PATIENTS_KEY, loadMyPatients, unseenEvents } from '@/data/myPatients';
 import { seenSnapshot, useSeenVersion } from '@/data/seen';
 import { useCachedLoad } from '@/data/useCachedLoad';
+import { NEWS_ALERT } from '@/lib/news';
 import { useSession } from '@/session/SessionProvider';
 import { colors } from '@/theme';
 
-type Filter = { ward: string | null; gender: 'MALE' | 'FEMALE' | null; payer: 'self' | 'insured' | null; onlyNew: boolean };
-const NONE: Filter = { ward: null, gender: null, payer: null, onlyNew: false };
+type Filter = { ward: string | null; gender: 'MALE' | 'FEMALE' | null; payer: string | null; onlyNew: boolean; news5Plus: boolean };
+const NONE: Filter = { ward: null, gender: null, payer: null, onlyNew: false, news5Plus: false };
 
-/** Critical news first, then any news, then the longest stay. */
-const rank = (p: PatientRow, news: Map<string, ChangeEvent[]>) => {
-  const n = news.get(p.visitId);
-  return (n?.some((e) => e.severity === 'critical') ? 2000 : n?.length ? 1000 : 0) + p.dayOfStay;
+const SELF = '#self';
+const INSURED = '#insured';
+/** Older saved copies have no `insured`. */
+const insured = (p: PatientRow) => p.insured ?? p.payer !== 'Self pay';
+
+/** The ward round starts in physical bed order; NEWS stays visible on each row. */
+const bedSortKey = (value: string | null) => (value ?? '').toLocaleLowerCase().match(/\d+|\D+/g) ?? [''];
+const compareBed = (a: string | null, b: string | null) => {
+  const aa = bedSortKey(a);
+  const bb = bedSortKey(b);
+  for (let i = 0; i < Math.max(aa.length, bb.length); i += 1) {
+    const x = aa[i] ?? '';
+    const y = bb[i] ?? '';
+    const nx = /^\d+$/.test(x) ? Number(x) : null;
+    const ny = /^\d+$/.test(y) ? Number(y) : null;
+    const order = nx != null && ny != null ? nx - ny : x.localeCompare(y);
+    if (order) return order;
+  }
+  return 0;
 };
 
-/** DA-PT-01 / DA-PT-02 (prototype "My inpatients"): my admitted patients with filters. */
+/**
+ * DA-PT-01 (prototype "My inpatients"): own, care team, consult and handed-over
+ * patients in one ward and bed order; the tag on a row says why it is listed.
+ */
 export default function PatientsScreen() {
   const { backend, cacheOwner, status } = useSession();
   const mine = useCachedLoad(MY_PATIENTS_KEY, () => loadMyPatients(backend, cacheOwner), { everyMs: 2 * 60 * 1000 });
@@ -39,16 +58,17 @@ export default function PatientsScreen() {
   const list = useMemo(
     () =>
       all
-        .filter((p) => (!f.ward || p.ward === f.ward) && (!f.gender || p.gender === f.gender) && (!f.payer || (f.payer === 'self' ? p.payer === 'Self pay' : p.payer !== 'Self pay')) && (!f.onlyNew || news.has(p.visitId)))
-        .sort((a, b) => rank(b, news) - rank(a, news)),
+        .filter((p) => (!f.ward || p.ward === f.ward) && (!f.gender || p.gender === f.gender) && (!f.payer || (f.payer === SELF ? !insured(p) : f.payer === INSURED ? insured(p) : p.payer === f.payer)) && (!f.onlyNew || news.has(p.visitId)) && (!f.news5Plus || (p.newsScore ?? 0) >= NEWS_ALERT))
+        .sort((a, b) => Number(!a.ward) - Number(!b.ward) || compareBed(a.ward, b.ward) || Number(!a.bed) - Number(!b.bed) || compareBed(a.bed, b.bed) || a.name.localeCompare(b.name)),
     [all, f, news],
   );
-  const mineOnly = list.filter((p) => p.relation !== 'care_team');
-  const team = list.filter((p) => p.relation === 'care_team');
-  const filtered = !!(f.ward || f.gender || f.payer || f.onlyNew);
+  const groups = [...new Set(list.map((p) => p.ward))].map((ward) => ({ ward, rows: list.filter((p) => p.ward === ward) }));
+  const payers = [...new Set(all.filter(insured).map((p) => p.payer))].sort();
+  const high = all.filter((p) => (p.newsScore ?? 0) >= NEWS_ALERT).length;
+  const filtered = !!(f.ward || f.gender || f.payer || f.onlyNew || f.news5Plus);
   const toggle = <K extends keyof Filter>(k: K, v: Filter[K]) => setF({ ...f, [k]: f[k] === v ? NONE[k] : v });
 
-  const sub = mine.updatedAt ? `New news first · ${mine.fromCache && status === 'offline' ? 'saved' : 'updated'} ${clock(mine.updatedAt)}` : 'New news first';
+  const sub = mine.updatedAt ? `Ward and bed · ${mine.fromCache && status === 'offline' ? 'saved' : 'updated'} ${clock(mine.updatedAt)}` : 'Ward and bed';
 
   return (
     <SafeAreaView style={page.screen} edges={['top']}>
@@ -60,11 +80,13 @@ export default function PatientsScreen() {
           <ChipRow>
             <Chip label={`All${all.length ? ` ${all.length}` : ''}`} on={!filtered} onPress={() => setF(NONE)} />
             <Chip label="New since I looked" count={news.size} on={f.onlyNew} onPress={() => setF({ ...f, onlyNew: !f.onlyNew })} />
+            <Chip label="NEWS 5+" count={high} on={f.news5Plus} onPress={() => setF({ ...f, news5Plus: !f.news5Plus })} />
             {wards.length > 1 ? wards.map((w) => <Chip key={w} label={w} on={f.ward === w} onPress={() => toggle('ward', w)} />) : null}
-            <Chip label="Insured" on={f.payer === 'insured'} onPress={() => toggle('payer', 'insured')} />
-            <Chip label="Self pay" on={f.payer === 'self'} onPress={() => toggle('payer', 'self')} />
+            <Chip label="Insured" on={f.payer === INSURED} onPress={() => toggle('payer', INSURED)} />
+            <Chip label="Self pay" on={f.payer === SELF} onPress={() => toggle('payer', SELF)} />
             <Chip label="Male" on={f.gender === 'MALE'} onPress={() => toggle('gender', 'MALE')} />
             <Chip label="Female" on={f.gender === 'FEMALE'} onPress={() => toggle('gender', 'FEMALE')} />
+            {payers.length > 1 ? payers.map((x) => <Chip key={x} label={x} on={f.payer === x} onPress={() => toggle('payer', x)} />) : null}
           </ChipRow>
         }
       />
@@ -79,30 +101,23 @@ export default function PatientsScreen() {
             {mine.error ? <LoadError error={mine.error} onRetry={() => void mine.reload()} hasData /> : null}
             {list.length === 0 ? (
               <Card>
-                <EmptyState icon="bed" title={filtered ? 'No patients match these filters' : 'No admitted patients under you'} message={filtered ? undefined : 'Patients admitted under you, or where you are on the care team, show here.'} />
+                <EmptyState icon="bed" title={filtered ? 'No patients match these filters' : 'No admitted patients under you'} message={filtered ? undefined : 'Patients admitted under you, or where you are on the care team, consulted or taking a handover, show here.'} />
               </Card>
             ) : (
               <>
-                {mineOnly.length ? (
-                  <Card style={s.list}>
-                    {mineOnly.map((p, i) => (
-                      <PatientCard key={p.visitId} p={p} news={news.get(p.visitId)} last={i === mineOnly.length - 1} />
-                    ))}
-                  </Card>
-                ) : null}
-                {team.length ? (
-                  <>
-                    <SectionTitle>On the care team</SectionTitle>
+                {groups.map((g) => (
+                  <View key={g.ward ?? '-'} style={{ gap: 8 }}>
+                    <SectionTitle right={String(g.rows.length)}>{g.ward ?? 'No ward yet'}</SectionTitle>
                     <Card style={s.list}>
-                      {team.map((p, i) => (
-                        <PatientCard key={p.visitId} p={p} news={news.get(p.visitId)} last={i === team.length - 1} />
+                      {g.rows.map((p, i) => (
+                        <PatientCard key={p.visitId} p={p} news={news.get(p.visitId)} last={i === g.rows.length - 1} />
                       ))}
                     </Card>
-                  </>
-                ) : null}
+                  </View>
+                ))}
               </>
             )}
-            <Hint>The round badge is the day of stay: red when something critical is new, orange when anything else is new since you last opened the patient.</Hint>
+            <Hint>The round badge is the day of stay: red when something critical is new, orange when anything else is new since you last opened the patient. NEWS is the early-warning score: 5 or more needs review, 7 or more is urgent. The list stays in bed order.</Hint>
           </>
         )}
       </ScrollView>

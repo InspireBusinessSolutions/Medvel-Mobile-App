@@ -14,12 +14,18 @@ export const MY_PATIENTS_KEY = 'my-patients';
 
 /**
  * DA-HOME-04 / DA-PT-01: my admitted patients and what changed on them.
- * Patients seen for the first time start "now", so nothing is new on day one.
+ * On the first use nothing is new; later, a new admission shows until opened.
  */
 export async function loadMyPatients(backend: Backend, owner: CacheOwner | null): Promise<MyPatients> {
   const patients = await backend.listMyInpatients();
   if (!owner || patients.length === 0) return { patients, events: [] };
-  const seen = await seenTimes(owner, patients.map((p) => p.visitId));
+  let serverSeen: Record<string, string> | undefined;
+  try {
+    serverSeen = await backend.getPatientSeenTimes();
+  } catch {
+    serverSeen = undefined;
+  }
+  const seen = await seenTimes(owner, patients, new Date(), serverSeen);
   const oldest = patients.reduce((min, p) => (seen[p.visitId] && seen[p.visitId] < min ? seen[p.visitId] : min), new Date().toISOString());
   const changes = await backend.getChanges(oldest);
   return { patients, events: changes.events };

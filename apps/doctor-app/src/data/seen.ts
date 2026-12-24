@@ -6,8 +6,9 @@ import type { CacheOwner } from '@/lib/cachePolicy';
 /**
  * DA-HOME-04: when the doctor last looked at each patient, kept on this phone
  * (visit IDs and times only). "What changed" shows what is newer than this;
- * opening the patient marks it seen. A patient never opened counts from the
- * time it first appeared on this phone, so day one does not list everything.
+ * opening the patient marks it seen. On the first use nothing is new; after
+ * that a patient who joins the list counts from just before their admission,
+ * so a new admission under me shows until I open it.
  */
 type SeenMap = Record<string, string>;
 
@@ -29,12 +30,19 @@ async function save(owner: CacheOwner, map: SeenMap) {
 }
 
 /** Last looked times for these visits; visits not seen before start now. */
-export async function seenTimes(owner: CacheOwner, visitIds: string[], now = new Date()): Promise<SeenMap> {
+export async function seenTimes(owner: CacheOwner, visits: { visitId: string; admittedAt: string }[], now = new Date(), serverSeen?: Record<string, string>): Promise<SeenMap> {
   const map = { ...(await load(owner)) };
   let changed = false;
-  for (const id of visitIds) {
+  const firstUse = !Object.keys(map).length && !Object.keys(serverSeen ?? {}).length;
+  for (const { visitId: id, admittedAt } of visits) {
+    const serverAt = serverSeen?.[id];
+    if (serverAt && (!map[id] || serverAt > map[id])) {
+      map[id] = serverAt;
+      changed = true;
+      continue;
+    }
     if (!map[id]) {
-      map[id] = now.toISOString();
+      map[id] = firstUse ? now.toISOString() : new Date(Date.parse(admittedAt) - 1).toISOString();
       changed = true;
     }
   }

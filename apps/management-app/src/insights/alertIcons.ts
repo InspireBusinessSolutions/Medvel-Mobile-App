@@ -15,6 +15,7 @@ const ALERT_ICON: Record<string, IconName> = {
   LARGE_BILL: 'receipt-outline',
   OPD_BELOW_USUAL: 'medkit-outline',
   ER_BUSY: 'pulse-outline',
+  CRITICAL_RESULT_WAITING: 'warning-outline',
 };
 
 export const alertIcon = (type: string): IconName => ALERT_ICON[type] ?? 'alert-circle-outline';

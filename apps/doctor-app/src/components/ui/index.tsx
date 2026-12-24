@@ -108,12 +108,12 @@ export function CountBadge({ n, ring }: { n: number; ring?: string }) {
  * `.dhd`: the dark rounded header under the app bar. With `back` it shows the
  * round back button; `extra` goes below the title row (pills, chips, tabs).
  */
-export function DarkHeader({ title, subtitle, back, right, extra }: { title: string; subtitle?: string | null; back?: boolean; right?: ReactNode; extra?: ReactNode }) {
+export function DarkHeader({ title, subtitle, back, onBack, right, extra }: { title: string; subtitle?: string | null; back?: boolean; onBack?: () => void; right?: ReactNode; extra?: ReactNode }) {
   return (
     <View style={st.dhd}>
       <View style={st.dhdRow}>
         {back ? (
-          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace(HOME))} accessibilityRole="button" accessibilityLabel="Back" style={st.roundBtn} hitSlop={6}>
+          <Pressable onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace(HOME)))} accessibilityRole="button" accessibilityLabel="Back" style={st.roundBtn} hitSlop={6}>
             <Icon name="left" color="#fff" />
           </Pressable>
         ) : null}
@@ -183,7 +183,7 @@ export function LightChip({ label, on, onPress }: { label: string; on: boolean; 
 // ---------- Rows ----------
 
 /** `.nf` / `.ar`: icon tile, bold title, small line, optional tags; unread rows are tinted. */
-export function ListRow({ icon, tone = 'n', title, time, body, tags, unread, onPress, chevron, first }: { icon: IconName; tone?: Sev; title: string; time?: string; body?: string | null; tags?: ReactNode; unread?: boolean; onPress?: () => void; chevron?: boolean; first?: boolean }) {
+export function ListRow({ icon, tone = 'n', title, time, body, tags, unread, onPress, action, chevron, first }: { icon: IconName; tone?: Sev; title: string; time?: string; body?: string | null; tags?: ReactNode; unread?: boolean; onPress?: () => void; action?: { label: string; onPress: () => void }; chevron?: boolean; first?: boolean }) {
   const [bg, fg] = sev[tone];
   const inner = (
     <>
@@ -199,6 +199,7 @@ export function ListRow({ icon, tone = 'n', title, time, body, tags, unread, onP
         </View>
         {body ? <Text style={st.rowBody}>{body}</Text> : null}
         {tags ? <View style={st.rowTags}>{tags}</View> : null}
+        {action ? <Pressable onPress={action.onPress} accessibilityRole="button" accessibilityLabel={action.label} style={({ pressed }) => [st.rowAction, pressed && { opacity: 0.65 }]}><Text style={st.rowActionText}>{action.label}</Text></Pressable> : null}
       </View>
       {chevron ? <Icon name="right" color={colors.faint} size={16} /> : null}
       {unread ? <View style={st.dot} /> : null}
@@ -319,7 +320,7 @@ export function Updated({ at, offline, onDark }: { at: number | null; offline?: 
 /**
  * `.cta` (primary, 50px), `.cta.ghost` (secondary) and `.sbtn` (size small).
  */
-export function Button({ label, onPress, kind = 'primary', size = 'large', disabled, busy, icon }: { label: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; size?: 'large' | 'small'; disabled?: boolean; busy?: boolean; icon?: IconName }) {
+export function Button({ label, accessibilityLabel, onPress, kind = 'primary', size = 'large', disabled, busy, icon }: { label: string; accessibilityLabel?: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; size?: 'large' | 'small'; disabled?: boolean; busy?: boolean; icon?: IconName }) {
   const small = size === 'small';
   const bg = kind === 'primary' ? colors.brand : kind === 'danger' ? colors.danger : colors.card;
   const fg = kind === 'secondary' ? (small ? colors.text : colors.brandText) : '#fff';
@@ -329,7 +330,7 @@ export function Button({ label, onPress, kind = 'primary', size = 'large', disab
       onPress={onPress}
       disabled={disabled || busy}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
       style={({ pressed }) => [small ? st.sbtn : st.cta, { backgroundColor: bg, borderColor: border }, disabled && !busy && { backgroundColor: kind === 'secondary' ? colors.card : colors.faint, borderColor: kind === 'secondary' ? border : colors.faint }, pressed && { opacity: 0.85 }]}>
       {busy ? (
@@ -388,6 +389,8 @@ export const st = StyleSheet.create({
   rowTime: { fontSize: 11.5, color: colors.muted },
   rowBody: { fontSize: 12.5, lineHeight: 17.5, color: colors.muted },
   rowTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  rowAction: { alignSelf: 'flex-start', marginTop: 7, minHeight: 32, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: colors.brandBorder, backgroundColor: colors.brandPale },
+  rowActionText: { fontSize: 12, fontWeight: '700', color: colors.brandText },
   dot: { position: 'absolute', right: 13, top: 18, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.brand },
   setRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 14, minHeight: 56, borderBottomWidth: 1, borderBottomColor: colors.divider },
   setIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

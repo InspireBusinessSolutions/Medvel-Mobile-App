@@ -1,37 +1,38 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { CaseSheet, PreviousVisit, RecordSummary, VitalsRow } from '@/backend/types';
+import type { CaseSheet, ClinicalTemplates, PreviousVisit, RecordSummary, VitalsRow } from '@/backend/types';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { TopBar } from '@/components/TopBar';
 import { Card, EmptyState, LoadError } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useCachedLoad } from '@/data/useCachedLoad';
+import { sectionText, sheetSections } from '@/lib/caseSheet';
 import { day, vitalsLine } from '@/lib/clinical';
 import { useSession } from '@/session/SessionProvider';
 import { colors, radius } from '@/theme';
 
 type Side = { title: string; doctor: string; complaint: string | null; sheet: CaseSheet | null; vitals: VitalsRow | null };
 
-const ROWS: { label: string; get: (s: Side) => string | null }[] = [
+/** `key`: a case sheet section, which can be copied into this visit. */
+interface Row { label: string; key?: string; get: (s: Side) => string | null }
+const rowsFor = (sections: { key: string; label: string }[]): Row[] => [
   { label: 'Doctor', get: (s) => s.doctor },
-  { label: 'Chief complaint', get: (s) => s.complaint },
-  { label: 'Diagnosis', get: (s) => s.sheet?.diagnosis ?? null },
-  { label: 'History', get: (s) => s.sheet?.historyOfPresentIllness ?? null },
-  { label: 'Examination', get: (s) => s.sheet?.examinationFindings ?? null },
-  { label: 'Plan', get: (s) => s.sheet?.treatmentPlan ?? null },
+  { label: 'Complaint at registration', get: (s) => s.complaint },
+  ...sections.map((x) => ({ label: x.label, key: x.key, get: (s: Side) => sectionText(s.sheet, x.key) || null })),
   { label: 'Vitals', get: (s) => (s.vitals ? vitalsLine(s.vitals) : null) },
 ];
 
-/** DA-PT-12: this visit next to an earlier one, field by field. */
+/** DA-PT-08: this visit next to an earlier one, field by field. */
 export default function CompareScreen() {
   const { visitId, other } = useLocalSearchParams<{ visitId: string; other?: string }>();
   const { backend } = useSession();
   const record = useCachedLoad<RecordSummary>(`p:${visitId}:summary`, () => backend.getRecord(visitId));
   const visits = useCachedLoad<PreviousVisit[]>(`p:${visitId}:visits`, () => backend.getPreviousVisits(visitId));
+  const templates = useCachedLoad<ClinicalTemplates>('templates', () => backend.getTemplates());
   const [pick, setPick] = useState<string | null>(other ?? null);
 
   const list = visits.data ?? [];
@@ -74,7 +75,7 @@ export default function CompareScreen() {
               <Text style={[s.colHead, { color: colors.brandText }]}>{now.title}</Text>
               <Text style={s.colHead}>{then.title}</Text>
             </View>
-            {ROWS.map((row) => {
+            {rowsFor(sheetSections(templates.data?.caseSheet, now.sheet, then.sheet)).map((row) => {
               const a = row.get(now);
               const b = row.get(then);
               if (!a && !b) return null;
@@ -86,6 +87,7 @@ export default function CompareScreen() {
                     <Text style={[s.cell, differs && s.cellChanged]}>{a || '—'}</Text>
                     <Text style={s.cell}>{b || '—'}</Text>
                   </View>
+                  {row.key && b && r?.editable && chosen ? <Text style={s.copy} accessibilityRole="button" onPress={() => router.push({ pathname: '/case-sheet/[visitId]', params: { visitId, copyFrom: chosen.visitId, copyKey: row.key! } })}>Copy into this visit</Text> : null}
                 </Card>
               );
             })}
@@ -106,6 +108,7 @@ const s = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: '600', color: colors.label },
   chipTextOn: { color: '#fff' },
   cols: { flexDirection: 'row', gap: 12 },
+  copy: { alignSelf: 'flex-end', fontSize: 13, fontWeight: '700', color: colors.brandText, paddingVertical: 6 },
   colHead: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.label },
   rowLabel: { fontSize: 12, fontWeight: '700', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.3 },
   cell: { flex: 1, fontSize: 14, color: colors.text },

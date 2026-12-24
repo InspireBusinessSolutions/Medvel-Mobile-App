@@ -1,38 +1,40 @@
 import { router } from 'expo-router';
-import { Alert } from 'react-native';
+import { useState } from 'react';
 
 import type { ErCase, ErCases } from '@/backend/types';
-import { Hint } from '@/components/ui';
+import { Chip, ChipRow, Hint } from '@/components/ui';
 import { Empty, Kq, ListCard, QRow, Sec, WorkScreen, type ChipTone } from '@/components/work';
 import { useCachedLoad } from '@/data/useCachedLoad';
 import { ageSex } from '@/lib/clinical';
+import { PHASE, needsMe, whyText } from '@/lib/er';
+import { newsBadge, overdueText } from '@/lib/news';
 import { TRIAGE, clockOf, mins } from '@/lib/work';
 import { useSession } from '@/session/SessionProvider';
-import { sev } from '@/theme';
+import { colors, sev } from '@/theme';
 
 const EVERY_MIN = 60 * 1000;
-const STATUS: Record<ErCase['status'], string> = {
-  WAITING: 'Waiting to be seen',
-  IN_TREATMENT: 'Being treated',
-  ADMITTED: 'Admitted',
-  DISCHARGED: 'Sent home',
-  LEFT_WITHOUT_TREATMENT: 'Left without treatment',
-};
+type Filter = 'all' | 'mine' | 'department';
+const FILTERS: [Filter, string][] = [
+  ['all', 'All'],
+  ['mine', 'For me'],
+  ['department', 'My department'],
+];
+const forMe = (c: ErCase) => c.why === 'mine' || c.why === 'consult' || c.why === 'admission';
 
-/** `erRow()`: siren token in the triage colour, complaint, triage and status chips, arrival time. */
+/** `erRow()`: siren token in the triage colour, complaint, where the patient stands, and the time in the ER. */
 function ErRow({ c, last }: { c: ErCase; last?: boolean }) {
   const tri = c.triage ? TRIAGE[c.triage] : null;
   const [bg, col] = sev[tri?.tone ?? 'n'];
-  const waiting = c.waitingMinutes != null;
+  const badge = newsBadge(c);
+  const late = overdueText(c);
+  const phase = PHASE[c.phase];
   const chips: { text: string; tone?: ChipTone }[] = [
-    ...(tri ? [{ text: tri.label, tone: tri.tone }] : [{ text: 'Not triaged yet' }]),
-    { text: waiting ? `Waiting ${mins(c.waitingMinutes!)}` : STATUS[c.status], tone: waiting && c.waitingMinutes! >= 15 ? ('r' as const) : c.status === 'ADMITTED' ? ('g' as const) : '' },
-    ...(c.bay ? [{ text: `Bay ${c.bay}` }] : []),
+    { text: phase.label, tone: c.phase === 'waiting' && c.minutesInEr >= 15 ? 'r' : phase.tone },
+    ...(c.consultWaiting ? [{ text: 'Consult waiting', tone: 'r' as const }] : []),
+    ...(c.admission?.askedOfMe ? [{ text: 'Accept admission?', tone: 'r' as const }] : []),
+    { text: tri?.label ?? 'Not triaged yet', tone: tri?.tone },
+    ...(c.open ? [{ text: badge.text, tone: badge.tone }, ...(late ? [{ text: late, tone: 'r' as const }] : [])] : []),
   ];
-  const open = () => {
-    if (c.visitId) router.push({ pathname: '/patient/[visitId]', params: { visitId: c.visitId, tab: 'summary' } });
-    else Alert.alert(c.name, `ER case ${c.caseNumber}. The ER record opens in the hospital system; once the patient is admitted, their ward record opens here.`);
-  };
   return (
     <QRow
       icon="siren"
@@ -40,53 +42,81 @@ function ErRow({ c, last }: { c: ErCase; last?: boolean }) {
       tokColor={col}
       title={c.name}
       meta={ageSex(c.age, c.gender)}
-      line={c.complaint}
+      line={[c.complaint, [c.bay ? `Bay ${c.bay.replace(/^bay\s*/i, '')}` : null, whyText(c)].filter(Boolean).join(' · ')].join('\n')}
       chips={chips}
-      right={clockOf(c.arrivedAt)}
-      onPress={open}
+      right={mins(c.minutesInEr)}
+      rightStrong={c.open}
+      rightColor={c.phase === 'waiting' && c.minutesInEr >= 15 ? colors.danger : undefined}
+      onPress={() => router.push({ pathname: '/er-case/[caseId]', params: { caseId: c.id } })}
       last={last}
-      label={`${c.name}, ${c.complaint}. ${chips.map((x) => x.text).join(', ')}. Arrived ${clockOf(c.arrivedAt)}`}
+      label={`${c.name}, ${c.complaint}. ${chips.map((x) => (x.text === badge.text ? badge.say : x.text)).join(', ')}. ${whyText(c)}. In the ER ${mins(c.minutesInEr)}, since ${clockOf(c.arrivedAt)}`}
     />
   );
 }
 
-/** Prototype Emergency (ER): patients the ER has put under me, waiting first, then the rest of today. */
+/** DA-ER-02: ER patients for me or my department, sickest first. */
 export default function ErScreen() {
   const { backend } = useSession();
   const load = useCachedLoad<ErCases>('er', () => backend.listMyErCases(), { everyMs: EVERY_MIN });
+  const [filter, setFilter] = useState<Filter>('all');
+  const all = load.data?.cases ?? [];
+  const fits = (c: ErCase) => filter === 'all' || (filter === 'mine') === forMe(c);
+  const count = (f: Filter) => all.filter((c) => c.open && (f === 'all' || (f === 'mine') === forMe(c))).length;
   return (
-    <WorkScreen title="Emergency (ER)" subtitle="Patients in the ER under your name" load={load} label="ER patients">
+    <WorkScreen
+      title="Emergency (ER)"
+      subtitle={load.data ? `${count('all')} in the ER for you or your department` : 'Patients for you and your department'}
+      load={load}
+      label="ER patients"
+      extra={
+        <ChipRow>
+          {FILTERS.map(([key, label]) => (
+            <Chip key={key} label={label} on={filter === key} count={count(key)} onPress={() => setFilter(key)} />
+          ))}
+        </ChipRow>
+      }>
       {(d) => {
-        const waiting = d.cases.filter((c) => c.status === 'WAITING');
-        const treating = d.cases.filter((c) => c.status === 'IN_TREATMENT');
-        const earlier = d.cases.filter((c) => !c.open);
-        const longest = Math.max(0, ...waiting.map((c) => c.waitingMinutes ?? 0));
+        const cases = d.cases.filter(fits);
+        const first = cases.filter(needsMe);
+        const rest = cases.filter((c) => c.open && !needsMe(c));
+        const closed = cases.filter((c) => !c.open);
+        const waits = cases.filter((c) => c.phase === 'waiting').map((c) => c.minutesInEr);
         return (
           <>
-            <Sec>WAITING FOR YOU</Sec>
-            <ListCard>{waiting.length ? waiting.map((c, i) => <ErRow key={c.id} c={c} last={i === waiting.length - 1} />) : <Empty>No ER patients waiting for you.</Empty>}</ListCard>
-            <Sec>IN ER UNDER YOU</Sec>
-            <ListCard>{treating.length ? treating.map((c, i) => <ErRow key={c.id} c={c} last={i === treating.length - 1} />) : <Empty>Nobody being treated in the ER under you.</Empty>}</ListCard>
-            {earlier.length ? (
+            {first.length ? (
               <>
-                <Sec>EARLIER TODAY</Sec>
-                <ListCard>
-                  {earlier.map((c, i) => (
-                    <ErRow key={c.id} c={c} last={i === earlier.length - 1} />
-                  ))}
-                </ListCard>
+                <Sec right={String(first.length)}>WAITING FOR YOU</Sec>
+                <List rows={first} />
+              </>
+            ) : null}
+            <Sec right={rest.length ? String(rest.length) : undefined}>IN THE ER NOW</Sec>
+            {rest.length ? <List rows={rest} /> : <ListCard><Empty>{first.length ? 'Nobody else.' : 'No ER patients for you now.'}</Empty></ListCard>}
+            {closed.length ? (
+              <>
+                <Sec right={String(closed.length)}>LEFT THE ER TODAY</Sec>
+                <List rows={closed} />
               </>
             ) : null}
             <Kq
               items={[
-                { label: 'ER patients today', value: String(d.cases.length) },
-                { label: 'Longest wait now', value: waiting.length ? mins(longest) : '—' },
+                { label: 'Waiting to be seen', value: String(waits.length) },
+                { label: 'Longest wait now', value: waits.length ? mins(Math.max(...waits)) : '—' },
               ]}
             />
-            <Hint>The ER assigns a doctor when it registers or triages a patient. Red triage is the most urgent. Once the patient is admitted, tap them to open the ward record.</Hint>
+            <Hint>The time on the right is the time in the ER. Sickest patients come first.</Hint>
           </>
         );
       }}
     </WorkScreen>
+  );
+}
+
+function List({ rows }: { rows: ErCase[] }) {
+  return (
+    <ListCard>
+      {rows.map((c, i) => (
+        <ErRow key={c.id} c={c} last={i === rows.length - 1} />
+      ))}
+    </ListCard>
   );
 }

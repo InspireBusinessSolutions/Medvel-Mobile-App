@@ -221,7 +221,7 @@ export function delta(c: number | null, p: number | null, low?: boolean): { text
   const d = c - p;
   if (Math.abs(d) < 1e-9) return { text: 'same', tone: 'fl' };
   const good = d > 0 !== Boolean(low);
-  const round = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1))));
+  const round = (n: number) => (Number.isInteger(n) ? n.toLocaleString('en-IN') : String(Number(n.toFixed(1))));
   const text = Math.abs(p) < 20 || p === 0 ? `${d > 0 ? '+' : '−'}${round(Math.abs(d))}` : `${d > 0 ? '+' : '−'}${Math.abs(Math.round((d / p) * 100))}%`;
   return { text, tone: good ? 'up' : 'dn' };
 }
@@ -363,9 +363,9 @@ export function SheetLabel({ children }: { children: string }) {
 }
 
 /** `.sbtn` (and `.sbtn.pri`) */
-export function SmallButton({ label, onPress, primary, icon }: { label: string; onPress: () => void; primary?: boolean; icon?: IconName }) {
+export function SmallButton({ label, accessibilityLabel, onPress, primary, icon }: { label: string; accessibilityLabel?: string; onPress: () => void; primary?: boolean; icon?: IconName }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [sh.sbtn, primary && sh.sbtnPri, pressed && { opacity: 0.85 }]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} style={({ pressed }) => [sh.sbtn, primary && sh.sbtnPri, pressed && { opacity: 0.85 }]}>
       {icon ? <Icon name={icon} size={16} color={primary ? '#fff' : colors.text} /> : null}
       <Text style={[sh.sbtnText, primary && { color: '#fff' }]}>{label}</Text>
     </Pressable>

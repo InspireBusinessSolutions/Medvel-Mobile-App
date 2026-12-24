@@ -42,7 +42,7 @@ export const BACKEND_ID = (process.env.EXPO_PUBLIC_BACKEND ?? 'medvel').trim() |
  * Empty = the adapter's default. The API still authorizes every request.
  */
 export const APP_ACCESS_ROLES: string[] | undefined = (() => {
-  const raw = (process.env.EXPO_PUBLIC_APP_ACCESS_ROLES ?? '').trim();
+  const raw = String(process.env.EXPO_PUBLIC_APP_ACCESS_ROLES ?? '').trim();
   if (!raw) return undefined;
   return raw.split(',').map((r) => r.trim()).filter(Boolean);
 })();

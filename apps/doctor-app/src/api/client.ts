@@ -167,7 +167,7 @@ export function createApiClient(opts: ApiClientOptions) {
       throw new ApiError(kind, message, res.status, body.code, body.details);
     }
 
-    if (data === null && text) {
+    if (data === null && text && text.trim() !== 'null') {
       throw new ApiError('server', `The ${opts.serverName ?? 'app'} server sent a response the app could not read.`, res.status);
     }
     return (data ?? undefined) as T;

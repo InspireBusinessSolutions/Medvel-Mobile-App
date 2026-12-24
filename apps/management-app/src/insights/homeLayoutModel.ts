@@ -21,6 +21,8 @@ export type HomeTileKey =
   | 'beds'
   | 'theatre'
   | 'diagnostics'
+  | 'critical-results'
+  | 'insurance-answers'
   | 'pharmacy'
   | 'feedback';
 
@@ -54,6 +56,8 @@ export const TILE_LABELS: Record<HomeTileKey, string> = {
   beds: 'Beds right now',
   theatre: 'Operation theatre',
   diagnostics: 'Lab & radiology',
+  'critical-results': 'Critical results',
+  'insurance-answers': 'Insurance queries',
   pharmacy: 'Pharmacy',
   feedback: 'Patient feedback',
 };
@@ -65,7 +69,7 @@ export const DEFAULT_LAYOUT: HomeLayout = {
     targets: ['targets'],
     patients: ['opd', 'inpatients', 'registrations', 'admissions', 'discharges', 'er', 'surgeries', 'conversion'],
     beds: ['beds'],
-    services: ['theatre', 'diagnostics', 'pharmacy', 'feedback'],
+    services: ['theatre', 'diagnostics', 'critical-results', 'insurance-answers', 'pharmacy', 'feedback'],
   },
   hidden: [],
 };

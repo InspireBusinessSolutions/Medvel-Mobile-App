@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 
 import { PatientCard } from '@/components/PatientCard';
-import { Hint } from '@/components/ui';
+import { Button, Hint } from '@/components/ui';
 import { Empty, Kq, ListCard, Sec, WorkScreen } from '@/components/work';
 import { MY_PATIENTS_KEY, loadMyPatients } from '@/data/myPatients';
 import { useCachedLoad } from '@/data/useCachedLoad';
+import { cover } from '@/lib/insurance';
 import { isInsured } from '@/lib/work';
 import { useSession } from '@/session/SessionProvider';
 
@@ -16,14 +17,17 @@ export default function InsuredScreen() {
   return (
     <WorkScreen title="Insured patients" subtitle="Your in-patients paid by an insurer or company" load={load} label="insured patients">
       {(d) => {
-        const insured = d.patients.filter((p) => isInsured(p.payer));
+        const insured = d.patients.filter((p) => p.insured ?? isInsured(p.payer));
+        const waiting = insured.reduce((n, p) => n + (p.openInsuranceQueries ?? 0), 0);
+        const over = insured.filter((p) => (cover(p)?.over ?? 0) > 0).length;
         const groups = [...new Set(insured.map((p) => p.payer))].sort();
         return (
           <>
+            <Button label={waiting ? `Answer ${waiting} insurance quer${waiting === 1 ? 'y' : 'ies'}` : 'Insurance queries'} icon="shield" onPress={() => router.push('/insurance-queries')} />
             <Kq
               items={[
                 { label: 'Insured or company', value: String(insured.length) },
-                { label: 'Self pay', value: String(d.patients.length - insured.length) },
+                { label: 'Bill over approval', value: String(over) },
               ]}
             />
             {groups.length ? (
@@ -42,7 +46,7 @@ export default function InsuredScreen() {
                 <Empty>None of your in-patients is insured.</Empty>
               </ListCard>
             )}
-            <Hint>Pre-authorisation and insurer queries are handled by the insurance desk in the hospital system.</Hint>
+            <Hint>The insurance desk records the pre-authorisation in the hospital system. The bill is what has been charged so far.</Hint>
           </>
         );
       }}

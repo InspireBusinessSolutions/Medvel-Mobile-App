@@ -197,6 +197,8 @@ function Gate() {
             <Stack.Screen name="pharmacy" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="referrals" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="feedback" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="critical-results" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="insurance-answers" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="dues-ageing" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="targets" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="home-layout" options={{ animation: 'slide_from_right' }} />

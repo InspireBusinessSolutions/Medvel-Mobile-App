@@ -63,6 +63,7 @@ export function vitalsLine(v: VitalsRow): string {
     v.pulse != null ? `HR ${v.pulse}` : null,
     v.temperatureC != null ? `T ${v.temperatureC.toFixed(1)}°C` : null,
     v.spo2 != null ? `SpO₂ ${v.spo2}%` : null,
+    v.respiratoryRate != null ? `RR ${v.respiratoryRate}` : null,
     v.weightKg != null ? `Wt ${v.weightKg} kg` : null,
   ]
     .filter(Boolean)
@@ -107,4 +108,9 @@ export function fileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} B`;
+}
+
+/** The ward chart pattern "1-0-0-1" reads "Morn, Night", also inside a longer line; other text stays as written. */
+export function timesOf(text: string): string {
+  return text.replace(/\b\d(?:-\d){3}\b/g, (f) => ['Morn', 'Aft', 'Eve', 'Night'].filter((_, i) => f.split('-')[i] !== '0').join(', ') || f);
 }

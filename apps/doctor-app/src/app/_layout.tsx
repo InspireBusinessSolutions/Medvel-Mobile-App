@@ -14,6 +14,8 @@ import { connectivity } from '@/api/connectivity';
 import { LockScreen } from '@/components/LockScreen';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PrivacyCover } from '@/components/PrivacyCover';
+import { PushBridge } from '@/components/PushBridge';
+import { ChatOutbox } from '@/components/ChatOutbox';
 import { StatusScreen } from '@/components/StatusScreen';
 import { API_URL, UPDATE_URL_ENV, insecureApiUrlProblem, updateUrl } from '@/config';
 import { SecurityProvider, useSecurity } from '@/security/SecurityProvider';
@@ -123,27 +125,69 @@ function Gate() {
       {showOffline ? <OfflineBanner serverName={backend.displayName} onRetry={check} onPing={check} /> : null}
       <View style={styles.root} accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
         <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+          {/* Every screen must be listed here: one left out would open without signing in. */}
           <Stack.Protected guard={signedIn}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="search" options={slide} />
             <Stack.Screen name="notifications" options={slide} />
             <Stack.Screen name="patient/[visitId]" options={slide} />
+            <Stack.Screen name="critical/[alertId]" options={slide} />
+            <Stack.Screen name="news/[alertId]" options={slide} />
             <Stack.Screen name="case-sheet/[visitId]" options={sheet} />
             <Stack.Screen name="note/[visitId]" options={sheet} />
+            <Stack.Screen name="nurse-orders/[visitId]" options={sheet} />
+            <Stack.Screen name="care-plan/[visitId]" options={slide} />
+            <Stack.Screen name="specialty/[visitId]" options={slide} />
+            <Stack.Screen name="study/[orderId]" options={slide} />
             <Stack.Screen name="compare/[visitId]" options={slide} />
             <Stack.Screen name="devices" options={slide} />
             <Stack.Screen name="performance" options={slide} />
             <Stack.Screen name="er" options={slide} />
+            <Stack.Screen name="er-case/[caseId]" options={slide} />
+            <Stack.Screen name="er-note/[caseId]" options={sheet} />
             <Stack.Screen name="ot" options={slide} />
+            <Stack.Screen name="ot-case/[bookingId]" options={slide} />
             <Stack.Screen name="discharges" options={slide} />
             <Stack.Screen name="pending" options={slide} />
             <Stack.Screen name="insured" options={slide} />
+            <Stack.Screen name="insurance-queries" options={slide} />
+            <Stack.Screen name="insurance-query/[queryId]" options={slide} />
+            <Stack.Screen name="chats" options={slide} />
+            <Stack.Screen name="chat/[conversationId]" options={slide} />
+            <Stack.Screen name="new-chat" options={sheet} />
+            <Stack.Screen name="consults" options={slide} />
+            <Stack.Screen name="consult/[consultId]" options={slide} />
+            <Stack.Screen name="consult-request/[visitId]" options={sheet} />
+            <Stack.Screen name="consult-times" options={slide} />
+            <Stack.Screen name="follow-ups" options={slide} />
+            <Stack.Screen name="follow-up/[followUpId]" options={slide} />
+            <Stack.Screen name="review/[visitId]" options={sheet} />
+            <Stack.Screen name="alert-settings" options={slide} />
+            <Stack.Screen name="antibiotic-reviews" options={slide} />
+            <Stack.Screen name="ask" options={slide} />
+            <Stack.Screen name="availability" options={slide} />
+            <Stack.Screen name="delegates" options={slide} />
+            <Stack.Screen name="discharge/[visitId]" options={slide} />
+            <Stack.Screen name="document/[documentId]" options={slide} />
+            <Stack.Screen name="handover" options={slide} />
+            <Stack.Screen name="not-filled" options={slide} />
+            <Stack.Screen name="on-call" options={slide} />
+            <Stack.Screen name="overview/[visitId]" options={slide} />
+            <Stack.Screen name="payout" options={slide} />
+            <Stack.Screen name="teleconsult/[teleId]" options={slide} />
+            <Stack.Screen name="teleconsults" options={slide} />
+            <Stack.Screen name="discharge-summary/[visitId]" options={sheet} />
+            <Stack.Screen name="handover-new" options={sheet} />
+            <Stack.Screen name="prescribe/[visitId]" options={sheet} />
+            <Stack.Screen name="scribe/[visitId]" options={sheet} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="login" />
           </Stack.Protected>
         </Stack>
       </View>
+      <PushBridge ready={signedIn && overlay === null} />
+      <ChatOutbox />
       {overlay ? <View style={StyleSheet.absoluteFill}>{overlay}</View> : null}
       {!security.appActive ? <PrivacyCover /> : null}
     </View>

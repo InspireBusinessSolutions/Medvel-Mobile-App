@@ -3,15 +3,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { RecordSummary } from '@/backend/types';
+import type { NewsSettingsInput, RecordSummary } from '@/backend/types';
 import { type RecordTab, DocumentsTab, LabsTab, MedicinesTab, NotesTab, RadiologyTab, SummaryTab, VisitsTab, VitalsTab } from '@/components/RecordTabs';
+import { NewsChips } from '@/components/News';
 import { TopBar } from '@/components/TopBar';
 import { AllergyPill, DarkHeader, Notice, Pill, RoundButton, page } from '@/components/ui';
 import { Bone } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Text';
 import { MY_PATIENTS_KEY, loadMyPatients, unseenEvents } from '@/data/myPatients';
+import { ChatsTab } from '@/components/ChatsTab';
+import { ConsultsTab } from '@/components/ConsultsTab';
+import { FollowUpTab } from '@/components/FollowUpTab';
+import { ExternalReferralUpdatesTab } from '@/components/ExternalReferralUpdatesTab';
 import { markSeen, seenSnapshot } from '@/data/seen';
-import { useCachedLoad } from '@/data/useCachedLoad';
+import { invalidate, useCachedLoad } from '@/data/useCachedLoad';
 import { ageSex, bedLabel } from '@/lib/clinical';
 import { useSession } from '@/session/SessionProvider';
 import { colors } from '@/theme';
@@ -25,6 +30,10 @@ const RECORD_TABS: { key: RecordTab; label: string }[] = [
   { key: 'radiology', label: 'Radiology' },
   { key: 'documents', label: 'Documents' },
   { key: 'visits', label: 'Past visits' },
+  { key: 'chats', label: 'Chats' },
+  { key: 'consults', label: 'Consults' },
+  { key: 'followUp', label: 'Follow-up' },
+  { key: 'externalUpdates', label: 'Referrer updates' },
 ];
 
 /**
@@ -47,10 +56,19 @@ export default function PatientScreen() {
   // Seen = the server's latest record was on screen.
   const loadedLive = !!r && !record.fromCache;
   useEffect(() => {
-    if (loadedLive && cacheOwner) void markSeen(cacheOwner, visitId);
+    if (loadedLive && cacheOwner) {
+      void markSeen(cacheOwner, visitId);
+      void backend.markPatientSeen(visitId).catch(() => undefined);
+    }
     // cacheOwner is a new object each render; visitId and loadedLive decide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadedLive, visitId]);
+  }, [loadedLive, visitId, backend]);
+
+  const changeNews = async (input: NewsSettingsInput) => {
+    await backend.setNewsSettings(visitId, input);
+    invalidate('home');
+    await Promise.all([record.reload(), mine.reload()]);
+  };
 
   const subtitle = r
     ? [ageSex(r.age, r.gender).replace(' ', ''), r.bed ?? (bedLabel(r) || (r.type === 'OPD' ? 'Out-patient' : null)), r.type === 'IPD' && r.status === 'ACTIVE' ? `day ${r.dayOfStay}` : null, r.diagnosis].filter(Boolean).join(' · ')
@@ -65,7 +83,8 @@ export default function PatientScreen() {
           {r.ipNumber ? <Pill onDark="muted">{/^IP/i.test(r.ipNumber) ? r.ipNumber : `IP ${r.ipNumber}`}</Pill> : null}
           <Pill onDark="accent">{r.payer}</Pill>
           {r.status === 'CLOSED' ? <Pill tone="info">Discharged</Pill> : null}
-          {r.relation !== 'treating' ? <Pill tone="violet">{`Under ${r.treatingDoctor}`}</Pill> : null}
+          {r.relation !== 'treating' && r.relation !== 'handed_over' ? <Pill tone="violet">{`Under ${r.treatingDoctor}`}</Pill> : null}
+          {r.type === 'IPD' && r.status === 'ACTIVE' ? <NewsChips n={r} /> : null}
         </View>
       ) : (
         <View style={{ gap: 8 }}>
@@ -102,13 +121,17 @@ export default function PatientScreen() {
           </View>
         ) : null}
         {active === 'summary' ? <SummaryTab record={record} onTab={setActive} news={news} lastLooked={lastLooked} /> : null}
-        {active === 'vitals' ? <VitalsTab visitId={visitId} /> : null}
+        {active === 'vitals' ? <VitalsTab visitId={visitId} record={r} onNews={r?.type === 'IPD' && r.editable ? changeNews : undefined} /> : null}
         {active === 'labs' ? <LabsTab visitId={visitId} /> : null}
         {active === 'radiology' ? <RadiologyTab visitId={visitId} /> : null}
         {active === 'medicines' ? <MedicinesTab visitId={visitId} /> : null}
         {active === 'notes' ? <NotesTab visitId={visitId} editable={!!r?.editable} /> : null}
         {active === 'documents' ? <DocumentsTab visitId={visitId} /> : null}
         {active === 'visits' ? <VisitsTab visitId={visitId} /> : null}
+        {active === 'chats' && r ? <ChatsTab record={r} /> : null}
+        {active === 'consults' && r ? <ConsultsTab record={r} /> : null}
+        {active === 'followUp' && r ? <FollowUpTab record={r} /> : null}
+        {active === 'externalUpdates' && r ? <ExternalReferralUpdatesTab record={r} /> : null}
       </View>
     </SafeAreaView>
   );
