@@ -10,7 +10,9 @@ import {
   type Backend,
   type ChangeEvent,
   type CriticalAlert,
+  type AlertSettings,
   type CriticalAlertDetail,
+  type MyStatus,
   type DayView,
   type DoctorHome,
   type ErCase,
@@ -345,6 +347,28 @@ const critDetail = (): CriticalAlertDetail => ({
   timeline: critTimeline(),
 });
 
+const STATUS_OPTIONS: MyStatus['options'] = [
+  { key: 'IN_OPD', label: 'In OPD', detail: 'Alerts come to you as set' },
+  { key: 'AVAILABLE', label: 'Available', detail: 'Calls and alerts come straight to you' },
+  { key: 'IN_PROCEDURE', label: 'In procedure', detail: 'FYI alerts held until you finish; Urgent still rings' },
+  { key: 'DND', label: 'Do not disturb', detail: 'Only critical results come through' },
+  { key: 'OFF_DUTY', label: 'Off duty', detail: 'Critical results go to the doctor on duty; other alerts stay in the app' },
+];
+let myStatus: MyStatus = { status: 'IN_OPD', label: 'In OPD', detail: STATUS_OPTIONS[0].detail, note: 'Room 12', updatedAt: ago(2 * HOUR), options: STATUS_OPTIONS };
+let alertSettings: AlertSettings = {
+  categories: [
+    { key: 'critical', label: 'Critical results', detail: 'Always Urgent (hospital policy). Comes through in quiet hours and on Do not disturb.', level: 'URGENT', defaultLevel: 'URGENT', locked: true },
+    { key: 'admission', label: 'New admission under me', detail: null, level: 'URGENT', defaultLevel: 'URGENT', locked: false },
+    { key: 'after_discharge', label: 'Result after discharge', detail: 'A result that arrives once the patient has gone home', level: 'FYI', defaultLevel: 'FYI', locked: false },
+    { key: 'results', label: 'Other lab results', detail: 'Normal and abnormal results on my patients. Off: shown in the app only.', level: 'OFF', defaultLevel: 'OFF', locked: false },
+  ],
+  quietHours: { enabled: true, start: '22:00', end: '06:00', activeNow: false },
+  onCallRings: true,
+  onCallNow: false,
+  held: 0,
+  timeZone: 'Asia/Kolkata',
+};
+
 export function createPreviewBackend(): Backend {
   const user = { id: 'u-preview', name: DOCTOR, role: 'DOCTOR', roleLabel: 'Doctor', branchName: 'Main branch', departmentName: 'General Medicine' };
   const organization = { id: 'org-preview', name: 'MedVel Hospitals', code: 'preview' };
@@ -353,7 +377,7 @@ export function createPreviewBackend(): Backend {
     id: 'preview',
     displayName: 'MedVel',
     organizationLabel: 'Hospital code',
-    capabilities: { deviceList: true, authenticatorEnrollment: false, criticalWorkflow: true, pushAlerts: false },
+    capabilities: { deviceList: true, authenticatorEnrollment: false, criticalWorkflow: true, pushAlerts: false, statusAndAlerts: true },
     async signIn(c) {
       if (!c.password) throw new AuthError('invalid_credentials', 'Enter any password (preview).');
       return wait(grant());
@@ -434,5 +458,35 @@ export function createPreviewBackend(): Backend {
       ),
     registerPushDevice: async () => undefined,
     unregisterPushDevice: async () => undefined,
+    getMyStatus: async () => wait(myStatus),
+    setMyStatus: async (status, note) => {
+      const o = STATUS_OPTIONS.find((x) => x.key === status)!;
+      myStatus = { ...myStatus, status, label: o.label, detail: o.detail, note: note === undefined ? myStatus.note : note, updatedAt: new Date().toISOString() };
+      return wait(myStatus);
+    },
+    getOnCallNow: async () =>
+      wait({
+        asOf: new Date().toISOString(),
+        departments: [
+          { department: 'Cardiology', doctors: [{ id: 'oc2', name: 'Dr. Kavya Iyer', mobile: '9800000002', specialization: 'Cardiology', slot: 'MORNING' as const, until: at(14), status: 'AVAILABLE' as const, statusLabel: 'Available' }] },
+          { department: 'General Medicine', doctors: [{ id: 'oc1', name: 'Dr. Vikram Reddy', mobile: '9800000001', specialization: 'Medicine', slot: 'MORNING' as const, until: at(14), status: 'IN_OPD' as const, statusLabel: 'In OPD' }] },
+          { department: 'Nephrology', doctors: [{ id: 'oc3', name: 'Dr. Deepa Menon', mobile: null, specialization: 'Nephrology', slot: 'MORNING' as const, until: at(14), status: null, statusLabel: null }] },
+        ],
+      }),
+    getAlertSettings: async () => wait(alertSettings),
+    saveAlertSettings: async (c) => {
+      alertSettings = {
+        ...alertSettings,
+        categories: alertSettings.categories.map((x) => (c.levels?.[x.key] && !x.locked ? { ...x, level: c.levels[x.key] } : x)),
+        quietHours: c.quietHours ? { ...c.quietHours, activeNow: false } : alertSettings.quietHours,
+        onCallRings: c.onCallRings ?? alertSettings.onCallRings,
+      };
+      return wait(alertSettings);
+    },
+    listMyAlerts: async () =>
+      wait([
+        { id: 'sa1', category: 'admission', label: 'New admission under me', visitId: 'p5', tab: 'summary', patientName: 'Venkat Rao', delivery: 'URGENT' as const, heldUntil: null, at: ago(75 * MIN), deliveredAt: ago(75 * MIN), error: null },
+        { id: 'sa2', category: 'after_discharge', label: 'Result after discharge', visitId: 'p1', tab: 'labs', patientName: 'Arun Joshi', delivery: 'FYI' as const, heldUntil: null, at: ago(3 * HOUR), deliveredAt: ago(3 * HOUR), error: null },
+      ]),
   };
 }

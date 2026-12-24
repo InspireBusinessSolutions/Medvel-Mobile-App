@@ -13,6 +13,7 @@
  *   GET  /doctor/critical-results, /doctor/critical-results/:alertId, /doctor/doctors?q=
  *   POST /doctor/critical-results/:alertId/acknowledge, /doctor/critical-results/:alertId/reassign
  *   PUT  /doctor/push-device,  DELETE /doctor/push-device/:deviceId
+ *   GET|PUT /doctor/status, GET|PUT /doctor/alert-settings, GET /doctor/alerts, GET /doctor/on-call
  * Every /doctor route checks that the patient is under this doctor (treating,
  * care team, sent a critical result on it, or an open break-glass window). Every /auth route shares one rate
  * limit (15 requests per 15 minutes per IP), so the app refreshes only when it must.
@@ -23,11 +24,15 @@ import type {
   AuthenticatorEnrollment,
   Backend,
   Changes,
+  AlertSettings,
   CriticalAlertDetail,
   CriticalAlerts,
   Credentials,
   DeviceIdentity,
   DoctorOption,
+  MyStatus,
+  OnCallNow,
+  SentAlert,
   DoctorHome,
   DayView,
   DischargesToday,
@@ -87,7 +92,7 @@ export function createMedvelBackend({ http, appAccessRoles = DEFAULT_APP_ACCESS_
     id: 'medvel',
     displayName: 'MedVel',
     organizationLabel: 'Hospital code',
-    capabilities: { deviceList: true, authenticatorEnrollment: true, criticalWorkflow: true, pushAlerts: true },
+    capabilities: { deviceList: true, authenticatorEnrollment: true, criticalWorkflow: true, pushAlerts: true, statusAndAlerts: true },
 
     async signIn(credentials, device, oneTimeCode) {
       try {
@@ -203,5 +208,12 @@ export function createMedvelBackend({ http, appAccessRoles = DEFAULT_APP_ACCESS_
     async unregisterPushDevice(deviceId) {
       await http.request<void>(`/doctor/push-device/${enc(deviceId)}`, { method: 'DELETE' });
     },
+
+    getMyStatus: () => http.request<MyStatus>('/doctor/status'),
+    setMyStatus: (status, note) => http.request<MyStatus>('/doctor/status', { method: 'PUT', body: { status, ...(note !== undefined ? { note } : {}) } }),
+    getOnCallNow: () => http.request<OnCallNow>('/doctor/on-call'),
+    getAlertSettings: () => http.request<AlertSettings>('/doctor/alert-settings'),
+    saveAlertSettings: (change) => http.request<AlertSettings>('/doctor/alert-settings', { method: 'PUT', body: change }),
+    listMyAlerts: () => http.request<SentAlert[]>('/doctor/alerts'),
   };
 }

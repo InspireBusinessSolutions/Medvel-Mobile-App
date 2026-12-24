@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
-import type { CriticalAckKind, CriticalAlertDetail, CriticalTimelineEvent, DoctorOption } from '@/backend/types';
+import type { CriticalAckKind, CriticalAlertDetail, CriticalTimelineEvent, DoctorOption, DoctorStatusKind } from '@/backend/types';
+import { statusColor } from '@/components/StatusPicker';
 import { Button, Hint, Icon, Notice, Pill, TextInput } from '@/components/ui';
 import { Text } from '@/components/ui/Text';
 import { TextArea } from '@/components/ui/TextArea';
@@ -14,6 +15,8 @@ import { minutesText, nextStep, patientBits, routedLabel } from '@/lib/critical'
 import { useNow } from '@/lib/useNow';
 import { useSession } from '@/session/SessionProvider';
 import { colors, font, palette } from '@/theme';
+
+const STATUS_TEXT: Record<DoctorStatusKind, string> = { IN_OPD: 'In OPD', AVAILABLE: 'Available', IN_PROCEDURE: 'In procedure', DND: 'Do not disturb', OFF_DUTY: 'Off duty' };
 
 /** Who was told, as the prototype's "Who has been told" list. */
 function TimelineRow({ e, last }: { e: CriticalTimelineEvent; last: boolean }) {
@@ -32,7 +35,7 @@ export default function CriticalResultScreen() {
   const { alertId } = useLocalSearchParams<{ alertId: string }>();
   const { backend, status } = useSession();
   const load = useCachedLoad<CriticalAlertDetail>(`crit:${alertId}`, () => backend.getCriticalResult(alertId), { everyMs: 60 * 1000 });
-  const [fresh, setFresh] = useState<{ d: CriticalAlertDetail; at: number } | null>(null);
+  const [fresh, setFresh] = useState<{ d: CriticalAlertDetail; loadedAt: number | null } | null>(null);
   const [busy, setBusy] = useState<'acting' | 'known' | 'pass' | null>(null);
   const [sheet, setSheet] = useState<'known' | 'pass' | null>(null);
   const [reason, setReason] = useState('');
@@ -42,12 +45,12 @@ export default function CriticalResultScreen() {
   const now = useNow(30_000);
   const offline = status === 'offline';
 
-  // What this screen just saved, until the server sends something newer.
-  const data = fresh && (load.updatedAt == null || load.updatedAt < fresh.at) ? fresh.d : load.data;
+  // What this screen just saved, until the next load from the server.
+  const data = fresh && load.updatedAt === fresh.loadedAt ? fresh.d : load.data;
   const shown = { ...load, data };
 
   const done = (d: CriticalAlertDetail, message: string) => {
-    setFresh({ d, at: Date.now() });
+    setFresh({ d, loadedAt: load.updatedAt });
     setSheet(null);
     setReason('');
     setPicked(null);
@@ -177,10 +180,10 @@ export default function CriticalResultScreen() {
               ) : doctors.length ? (
                 doctors.map((doc) => (
                   <Pressable key={doc.id} onPress={() => setPicked(doc)} accessibilityRole="radio" accessibilityState={{ selected: picked?.id === doc.id }} style={[s.opt, picked?.id === doc.id && s.optOn]}>
-                    <View style={[s.dot, { backgroundColor: doc.onDuty ? colors.brand : colors.faint }]} />
+                    <View style={[s.dot, { backgroundColor: doc.status ? statusColor(doc.status) : doc.onDuty ? colors.brand : colors.faint }]} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.optName}>{doc.name}</Text>
-                      <Text style={s.muted}>{[doc.department, doc.onDuty ? 'On duty now' : 'Not on duty'].filter(Boolean).join(' · ')}</Text>
+                      <Text style={s.muted}>{[doc.department, doc.onDuty ? 'On duty now' : 'Not on duty', doc.status ? STATUS_TEXT[doc.status] : null].filter(Boolean).join(' · ')}</Text>
                     </View>
                     {picked?.id === doc.id ? <Icon name="check" color={colors.brand} size={18} /> : null}
                   </Pressable>

@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { Counter, DoctorHome, OpdToday, OtList } from '@/backend/types';
+import { StatusPill } from '@/components/StatusPicker';
 import { TopBar } from '@/components/TopBar';
 import { Icon, ListRow, LoadError, Pill, clock } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -69,6 +70,9 @@ export default function HomeScreen() {
               {user?.name ?? 'Doctor'}
             </Text>
             <Text style={s.sub}>{[dayLabelIn(now, tz), mine.data ? `${changes.length} change${changes.length === 1 ? '' : 's'} since you last looked` : user?.departmentName].filter(Boolean).join(' · ')}</Text>
+            <View style={{ marginTop: 8 }}>
+              <StatusPill />
+            </View>
           </View>
           {h ? <TodayStrip h={h} /> : null}
           <View style={s.row}>

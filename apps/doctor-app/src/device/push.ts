@@ -22,6 +22,8 @@ export type PushStatus =
 
 /** The server sends critical results on this Android channel (doctorPush.service DOCTOR_URGENT_CHANNEL). */
 export const URGENT_CHANNEL = 'urgent';
+/** Quiet alerts the doctor set to FYI (doctorPush.service DOCTOR_FYI_CHANNEL). */
+export const FYI_CHANNEL = 'fyi';
 
 /** Expo Go has no remote push: needs a development or store build. */
 export const remotePushSupported = !isRunningInExpoGo();
@@ -89,6 +91,13 @@ export async function enablePushAlerts(register: (token: string, platform: PushP
         // Honoured only if the doctor lets MedVel override Do Not Disturb.
         bypassDnd: true,
       });
+      await Notifications.setNotificationChannelAsync(FYI_CHANNEL, {
+        name: 'FYI',
+        description: 'Alerts you set to FYI: no sound',
+        importance: AndroidImportance.LOW,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        sound: null,
+      });
     }
     let perm = await Notifications.getPermissionsAsync();
     if (!allowed(perm) && perm.canAskAgain && opts.ask) perm = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: false, allowSound: true } });
@@ -117,8 +126,17 @@ export async function enablePushAlerts(register: (token: string, platform: PushP
   return status;
 }
 
-/** The screen a tapped alert opens: a critical result's own screen, else Notifications. */
-export function routeOf(r: Notifications.NotificationResponse | null): { alertId: string } | null {
+const UUID = /^[0-9a-f-]{36}$/i;
+const TABS = new Set(['summary', 'vitals', 'labs', 'radiology', 'medicines', 'notes', 'documents', 'visits']);
+
+export type PushTarget = { kind: 'critical'; alertId: string } | { kind: 'patient'; visitId: string; tab: string } | { kind: 'inbox' };
+
+/** The screen a tapped alert opens: a critical result, a patient's record, else Notifications. */
+export function routeOf(r: Notifications.NotificationResponse | null): PushTarget {
   const data = r?.notification.request.content.data as Record<string, unknown> | undefined;
-  return data?.type === 'critical_result' && typeof data.alertId === 'string' && /^[0-9a-f-]{36}$/i.test(data.alertId) ? { alertId: data.alertId } : null;
+  if (data?.type === 'critical_result' && typeof data.alertId === 'string' && UUID.test(data.alertId)) return { kind: 'critical', alertId: data.alertId };
+  if (data?.type === 'patient' && typeof data.visitId === 'string' && UUID.test(data.visitId)) {
+    return { kind: 'patient', visitId: data.visitId, tab: typeof data.tab === 'string' && TABS.has(data.tab) ? data.tab : 'summary' };
+  }
+  return { kind: 'inbox' };
 }

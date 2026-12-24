@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { invalidate } from '@/data/useCachedLoad';
 import { deviceId } from '@/device/identity';
-import { configureForegroundAlerts, enablePushAlerts, pushPlatform, pushStatus, remotePushSupported, routeOf, type PushPlatform } from '@/device/push';
+import { configureForegroundAlerts, enablePushAlerts, pushPlatform, pushStatus, remotePushSupported, routeOf, type PushPlatform, type PushTarget } from '@/device/push';
 import { useSession } from '@/session/SessionProvider';
 
 configureForegroundAlerts();
@@ -19,7 +19,7 @@ export function PushBridge({ ready }: { ready: boolean }) {
   const { backend, status, cacheOwner } = useSession();
   const ownerKey = cacheOwner ? `${cacheOwner.userId}@${cacheOwner.organizationId}` : '';
   const registeredFor = useRef('');
-  const pending = useRef<{ alertId: string } | 'inbox' | null>(null);
+  const pending = useRef<PushTarget | null>(null);
   const enabled = backend.capabilities.pushAlerts;
   const readyRef = useRef(ready);
 
@@ -28,8 +28,11 @@ export function PushBridge({ ready }: { ready: boolean }) {
     pending.current = null;
     invalidate('home');
     invalidate('crit:');
-    if (target && target !== 'inbox') router.push({ pathname: '/critical/[alertId]', params: { alertId: target.alertId } });
-    else if (target) router.push('/notifications');
+    invalidate('alerts:');
+    if (!target) return;
+    if (target.kind === 'critical') router.push({ pathname: '/critical/[alertId]', params: { alertId: target.alertId } });
+    else if (target.kind === 'patient') router.push({ pathname: '/patient/[visitId]', params: { visitId: target.visitId, tab: target.tab } });
+    else router.push('/notifications');
   }, []);
   const openSoon = useRef(openNow);
 
@@ -73,6 +76,7 @@ export function PushBridge({ ready }: { ready: boolean }) {
     const sub = Notifications.addNotificationReceivedListener(() => {
       invalidate('home');
       invalidate('crit:');
+      invalidate('alerts:');
     });
     return () => sub.remove();
   }, [enabled, ownerKey]);
@@ -81,7 +85,7 @@ export function PushBridge({ ready }: { ready: boolean }) {
   useEffect(() => {
     if (!enabled) return;
     const tapped = (r: Notifications.NotificationResponse) => {
-      pending.current = routeOf(r) ?? 'inbox';
+      pending.current = routeOf(r);
       if (readyRef.current) openSoon.current();
     };
     const sub = Notifications.addNotificationResponseReceivedListener(tapped);

@@ -230,6 +230,74 @@ export interface DoctorOption {
   name: string;
   department: string | null;
   onDuty: boolean;
+  /** What they set in the app (servers before 4.20 leave it out). */
+  status?: DoctorStatusKind | null;
+}
+
+// ---------------------------------------------------------------- status, on call, alerts (4.2, 4.17, 4.20)
+
+export type DoctorStatusKind = 'IN_OPD' | 'AVAILABLE' | 'IN_PROCEDURE' | 'DND' | 'OFF_DUTY';
+
+export interface MyStatus {
+  status: DoctorStatusKind | null;
+  label: string;
+  detail: string;
+  note: string | null;
+  updatedAt: string | null;
+  options: { key: DoctorStatusKind; label: string; detail: string }[];
+}
+
+export interface OnCallDoctor {
+  id: string;
+  name: string;
+  mobile: string | null;
+  specialization: string | null;
+  slot: 'MORNING' | 'EVENING' | 'NIGHT';
+  /** When this shift ends. */
+  until: string;
+  status: DoctorStatusKind | null;
+  statusLabel: string | null;
+}
+
+export interface OnCallNow {
+  asOf: string;
+  departments: { department: string; doctors: OnCallDoctor[] }[];
+}
+
+export type AlertLevel = 'URGENT' | 'FYI' | 'OFF';
+
+export interface AlertSettings {
+  categories: { key: string; label: string; detail: string | null; level: AlertLevel; defaultLevel: AlertLevel; locked: boolean }[];
+  /** Hospital time, "HH:MM". */
+  quietHours: { enabled: boolean; start: string; end: string; activeNow: boolean };
+  /** While on a rostered shift, Urgent alerts ring in quiet hours too. */
+  onCallRings: boolean;
+  onCallNow: boolean;
+  /** Alerts waiting for quiet hours or a procedure to end. */
+  held: number;
+  timeZone: string;
+}
+
+export interface AlertSettingsChange {
+  levels?: Record<string, AlertLevel>;
+  quietHours?: { enabled: boolean; start: string; end: string };
+  onCallRings?: boolean;
+}
+
+/** One alert sent to me and how it reached me. */
+export interface SentAlert {
+  id: string;
+  category: string;
+  label: string;
+  visitId: string | null;
+  tab: string | null;
+  patientName: string | null;
+  /** URGENT rang, FYI silent, HELD waiting, INBOX not pushed, FAILED not delivered. */
+  delivery: 'URGENT' | 'FYI' | 'HELD' | 'INBOX' | 'FAILED';
+  heldUntil: string | null;
+  at: string;
+  deliveredAt: string | null;
+  error: string | null;
 }
 
 export interface ResultAfterDischarge {
@@ -599,6 +667,8 @@ export interface BackendCapabilities {
   criticalWorkflow: boolean;
   /** The phone can be registered for push alerts. */
   pushAlerts: boolean;
+  /** My status, on call now and alert settings (4.2, 4.17, 4.20). */
+  statusAndAlerts: boolean;
 }
 
 export interface Backend {
@@ -674,4 +744,14 @@ export interface Backend {
   /** Registers this phone's push token for alerts (tied to the signed-in session). */
   registerPushDevice(deviceId: string, platform: 'android' | 'ios', token: string): Promise<void>;
   unregisterPushDevice(deviceId: string): Promise<void>;
+
+  getMyStatus(): Promise<MyStatus>;
+  /** Colleagues see it; it also decides how alerts reach me. */
+  setMyStatus(status: DoctorStatusKind, note?: string | null): Promise<MyStatus>;
+  /** Doctors on a rostered shift now, by department. */
+  getOnCallNow(): Promise<OnCallNow>;
+  getAlertSettings(): Promise<AlertSettings>;
+  saveAlertSettings(change: AlertSettingsChange): Promise<AlertSettings>;
+  /** The last alerts sent to me and how each was delivered. */
+  listMyAlerts(): Promise<SentAlert[]>;
 }

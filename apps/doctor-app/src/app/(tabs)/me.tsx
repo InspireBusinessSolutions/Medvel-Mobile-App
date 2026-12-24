@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { StatusPill } from '@/components/StatusPicker';
 import { TopBar } from '@/components/TopBar';
 import { Group, GroupLabel, Icon, SettingRow } from '@/components/ui';
 import { Text } from '@/components/ui/Text';
@@ -40,6 +41,19 @@ export default function MeScreen() {
           </View>
         </View>
         <View style={s.set}>
+          {backend.capabilities.statusAndAlerts ? (
+            <>
+              <GroupLabel>Status and alerts</GroupLabel>
+              <View style={{ paddingBottom: 6 }}>
+                <StatusPill onDark={false} />
+              </View>
+              <Group>
+                <SettingRow icon="bell" tone="a" label="What reaches me, and how" detail="Urgent, FYI or off for each type · quiet hours" onPress={() => router.push('/alert-settings')} />
+                <SettingRow icon="call" tone="b" label="On call now" detail="Doctors on the roster this shift, by department" onPress={() => router.push('/on-call')} last />
+              </Group>
+            </>
+          ) : null}
+
           <GroupLabel>My work</GroupLabel>
           <Group>
             <SettingRow icon="trend" tone="g" label="My performance" detail="OP, IP, procedures and billing: today to this year" onPress={() => router.push('/performance')} />

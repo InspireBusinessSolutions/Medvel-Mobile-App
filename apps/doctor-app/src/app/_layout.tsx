@@ -130,6 +130,8 @@ function Gate() {
             <Stack.Screen name="notifications" options={slide} />
             <Stack.Screen name="critical/index" options={slide} />
             <Stack.Screen name="critical/[alertId]" options={slide} />
+            <Stack.Screen name="alert-settings" options={slide} />
+            <Stack.Screen name="on-call" options={slide} />
             <Stack.Screen name="patient/[visitId]" options={slide} />
             <Stack.Screen name="case-sheet/[visitId]" options={sheet} />
             <Stack.Screen name="note/[visitId]" options={sheet} />
