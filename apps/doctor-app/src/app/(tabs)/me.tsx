@@ -68,6 +68,7 @@ export default function MeScreen() {
           <GroupLabel>Urgent alerts</GroupLabel>
           <Group>
             <AlertsRow />
+            <SettingRow icon="flask" tone="r" label="Critical results" detail="Waiting for an answer, and the last 48 hours" onPress={() => router.push('/critical')} />
             <SettingRow icon="bell" tone="b" label="Quiet hours and other alerts" detail="Choose what rings, and when. Urgent alerts always ring." onPress={() => router.push('/alert-settings')} last />
           </Group>
 

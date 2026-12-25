@@ -422,6 +422,7 @@ export function createPreviewBackend(): Backend {
       const at = new Date().toISOString();
       critical = { ...critical, status: 'ACKNOWLEDGED', canAct: false, nextEscalationAt: null, acknowledged: { by: DOCTOR, byMe: true, at, kind: kind === 'acting' ? 'ACTING' : 'KNOWN_EXPECTED', note: note ?? null }, timeline: [...critical.timeline, { id: 't9', label: 'Acknowledged', at, person: null, by: DOCTOR, note: note ?? null }] };
     },
+    listCriticalResults: async () => wait({ asOf: new Date().toISOString(), alerts: [{ ...critical, minutesOpen: 14 }] }),
     getCriticalResult: async () => wait(critical),
     reassignCriticalResult: async (_id, toDoctorId, reason) => {
       const to = REASSIGN_DOCTORS.find((d) => d.id === toDoctorId)!;

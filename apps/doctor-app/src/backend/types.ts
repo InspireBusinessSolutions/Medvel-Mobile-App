@@ -199,6 +199,9 @@ export interface CriticalResult {
   flag: ResultFlag | null;
   normalRange: string | null;
   at: string;
+  /** 0 at release, 1 second alert, 2 seniors, 3 duty doctor and medical director. */
+  level?: number;
+  minutesOpen?: number;
 }
 
 /** One critical result: what the doctor needs to act on it, and everything that happened. */
@@ -232,6 +235,13 @@ export interface CriticalResultDetail {
   /** Earlier values of the same test, newest first. */
   previous: { value: string; flag: ResultFlag | null; at: string }[];
   timeline: AlertStep[];
+}
+
+/** Critical results sent to me: open ones, then the last 48 hours. */
+export interface CriticalResultList {
+  asOf: string;
+  /** minutesOpen: from release to the answer, or to now while open. */
+  alerts: (Omit<CriticalResultDetail, 'canAct' | 'previous' | 'timeline'> & { minutesOpen: number })[];
 }
 
 /** One step in the log of an alert. */
@@ -1486,6 +1496,7 @@ export interface Backend {
   /** Stops a critical result escalating. A note is required when it is known or expected. */
   acknowledgeCriticalResult(alertId: string, kind: 'acting' | 'known_expected', note?: string): Promise<void>;
   /** Opening it is logged. */
+  listCriticalResults(): Promise<CriticalResultList>;
   getCriticalResult(alertId: string): Promise<CriticalResultDetail>;
   /** "Not my patient": passes it on and restarts the clock. */
   reassignCriticalResult(alertId: string, toDoctorId: string, reason: string): Promise<void>;

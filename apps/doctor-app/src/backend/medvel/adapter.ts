@@ -11,7 +11,7 @@
  *   GET|POST /doctor/patients/:visitId/{orders|care-plans}, GET /doctor/templates
  *   GET  /doctor/patients/:visitId/specialties,  POST .../specialties/:key, .../specialty-records/:id/void
  *   GET  /doctor/patients/:visitId/radiology/:orderId/{viewer|frame}
- *   GET  /doctor/critical-results/:alertId,  POST .../{acknowledge|reassign|delivered},  GET /doctor/doctors
+ *   GET  /doctor/critical-results, /doctor/critical-results/:alertId,  POST .../{acknowledge|reassign|delivered},  GET /doctor/doctors
  *   GET  /doctor/news-alerts/:alertId,  PATCH .../acknowledge,  POST .../delivered;  PATCH /doctor/{patients|er}/:id/news-settings
  *   GET  /doctor/pending-results;  GET /doctor/discharge-results,  POST .../:id/review
  *   GET|POST /doctor/consult-requests, GET .../:id,  PATCH .../:id/seen,  POST .../:id/{opinion|accept-transfer|decline-transfer|close}
@@ -35,6 +35,7 @@ import type {
   Changes,
   ClinicalTemplates,
   CriticalResultDetail,
+  CriticalResultList,
   ReassignDoctor,
   ChatConversation,
   ChatMessage,
@@ -253,6 +254,7 @@ export function createMedvelBackend({ http, appAccessRoles = DEFAULT_APP_ACCESS_
     async acknowledgeCriticalResult(alertId, kind, note) {
       await http.request(`/doctor/critical-results/${enc(alertId)}/acknowledge`, { method: 'POST', body: { kind, note } });
     },
+    listCriticalResults: () => http.request<CriticalResultList>('/doctor/critical-results'),
     getCriticalResult: (alertId) => http.request<CriticalResultDetail>(`/doctor/critical-results/${enc(alertId)}`),
     async reassignCriticalResult(alertId, toDoctorId, reason) {
       await http.request(`/doctor/critical-results/${enc(alertId)}/reassign`, { method: 'POST', body: { toDoctorId, reason } });

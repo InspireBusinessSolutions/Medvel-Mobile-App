@@ -53,6 +53,7 @@ export default function CriticalResultScreen() {
       void clearAlertPush(alertId);
       void backend.getUnreadNotificationCount().then(setInboxCount).catch(() => undefined);
       invalidate('home');
+      invalidate('critical:list');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send. Try again.');
     } finally {

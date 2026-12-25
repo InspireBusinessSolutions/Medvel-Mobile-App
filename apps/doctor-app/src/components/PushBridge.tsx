@@ -117,6 +117,7 @@ export function PushBridge({ ready }: { ready: boolean }) {
       report(push);
       if (push.kind !== 'chat') invalidate('home');
       invalidate('inbox');
+      if (push.kind === 'critical') invalidate('critical:list');
       if (push.kind === 'handover') invalidate('handovers');
       if (push.kind === 'ot') invalidate('ot');
       if (push.kind === 'plan') invalidate('discharge-plans');

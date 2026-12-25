@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import type { ChangeEvent, ChangeKind, DoctorHome, PatientRow } from '@/backend/types';
 import type { IconName } from '@/components/ui/Icon';
 import { flagLabel, when, day } from '@/lib/clinical';
+import { ESCALATION, mins } from '@/lib/work';
 import { URGENCY } from '@/lib/consults';
 import { trendText } from '@/lib/news';
 import type { Sev } from '@/theme';
@@ -106,7 +107,7 @@ export function attentionItems(h: DoctorHome | null): AttentionItem[] {
       tone: 'r' as const,
       label: 'CRITICAL RESULT',
       title: `${r.test} ${value(r.value, r.unit)} · ${r.patientName}`,
-      detail: [flagLabel(r.flag), r.bed ? `Bed ${r.bed}` : null, r.normalRange ? `normal ${r.normalRange}` : null, when(r.at)].filter(Boolean).join(' · '),
+      detail: [flagLabel(r.flag), r.bed ? `Bed ${r.bed}` : null, r.normalRange ? `normal ${r.normalRange}` : null, r.minutesOpen != null ? `not answered for ${mins(r.minutesOpen)}` : null, r.level ? ESCALATION[r.level] : null, when(r.at)].filter(Boolean).join(' · '),
       at: r.at,
       visitId: r.visitId,
       tab: 'labs',

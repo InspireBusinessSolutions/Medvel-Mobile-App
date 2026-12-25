@@ -50,7 +50,7 @@ If the app was closed when an alert arrived, "Arrived on phone" is recorded when
 |---|---|
 | Login and security | Sign-in with authenticator code, PIN and biometric lock, signed-in devices, privacy cover |
 | Home | Counters compared with the same weekday last week, needs attention (critical results, consults, insurance queries, follow-ups, results after discharge), what changed since I last looked, my status (by hand or from the schedule) |
-| Critical results | Urgent alert that opens the result with normal range, earlier values, ward, bed and diagnosis; "Seen – acting", "Seen – known/expected" and "Not my patient"; every step with its time |
+| Critical results | Urgent alert that opens the result with normal range, earlier values, ward, bed and diagnosis; "Seen – acting", "Seen – known/expected" and "Not my patient"; every step with its time; a list of open ones and the last 48 hours (Me › Critical results) |
 | Early warning (NEWS2) | Score with trend on the patient, the list and the ER, points per sign, missing signs, "vitals overdue" after 8 hours, NEWS 5+ filter; alert screen with acknowledge; SpO₂ scale 2 and pregnancy ticks. Not used under 16 years or in pregnancy |
 | Pending results | Tests and scans not reported yet, per patient and across my patients, with days pending |
 | Results after discharge | In Follow-ups until marked reviewed, with the patient's phone number and an optional note |

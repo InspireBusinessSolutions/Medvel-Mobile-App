@@ -8,6 +8,9 @@ export const clockOf = (iso: string) =>
 /** "16 min", "1 h 5 min" */
 export const mins = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 
+/** How far an unanswered critical result has gone, by level. */
+export const ESCALATION = ['Sent', 'Second alert sent', 'Seniors told', 'Duty doctor told'];
+
 export const TRIAGE: Record<ErTriage, { label: string; tone: Sev }> = {
   RESUSCITATION: { label: 'Red · resuscitation', tone: 'r' },
   EMERGENT: { label: 'Red · emergent', tone: 'r' },
